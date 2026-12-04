@@ -1,0 +1,24 @@
+resources:
+  pipelines:
+    lakehouse_saude:
+      name: lakehouse_saude
+      catalog: ${var.catalogo}
+      schema: bronze_ans               # esquema padrão; silver e gold usam nome qualificado
+      serverless: true                 # único compute do Free; também exigido para refresh incremental
+      channel: CURRENT
+      continuous: false                # disparado: roda, processa o que chegou e desliga
+      configuration:
+        landing_icb: /Volumes/${var.catalogo}/landing/ans/icb
+      event_log:                       # event log publicado no esquema stage, separado dos dados
+        catalog: ${var.catalogo}
+        schema: stage
+        name: event_log_lakehouse_saude
+      libraries:
+        - file:
+            path: ../src/pipeline/bronze/icb_beneficiarios.py
+        - file:
+            path: ../src/pipeline/silver/icb_beneficiarios.sql
+        - file:
+            path: ../src/pipeline/gold/dimensoes.sql
+        - file:
+            path: ../src/pipeline/gold/fatos.sql
