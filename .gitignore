@@ -1,0 +1,12 @@
+# Dados nunca entram no repositório
+*.zip
+*.csv
+*.parquet
+dados/
+
+# Python
+__pycache__/
+.venv/
+
+# Databricks bundle
+.databricks/
