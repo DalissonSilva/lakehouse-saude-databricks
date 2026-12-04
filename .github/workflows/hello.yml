@@ -12,3 +12,4 @@ jobs:
     steps:
       - run: echo "Hello, world! Rodando em $(uname -a)"
       - run: date
+      - run: curl -sSf -o /dev/null -w "ANS respondeu HTTP %{http_code}\n" https://dadosabertos.ans.gov.br/FTP/PDA/
