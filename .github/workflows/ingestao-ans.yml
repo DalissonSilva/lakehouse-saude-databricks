@@ -1,0 +1,44 @@
+name: ingestao-ans
+
+on:
+  workflow_dispatch:
+    inputs:
+      competencia:
+        description: "Competência AAAAMM (ex.: 202609)"
+        required: true
+      uf:
+        description: "UF (ex.: AL)"
+        required: true
+        default: "AL"
+
+concurrency:
+  group: ingestao-ans
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  ingerir:
+    runs-on: ubuntu-latest
+    environment: dev
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Instala dependências
+        run: pip install "databricks-sdk>=0.72"
+
+      - name: Extrai da ANS e grava na landing
+        env:
+          DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+          DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+        run: >
+          python extracao/ans_icb.py
+          --catalogo saude_dev
+          --competencia "${{ inputs.competencia }}"
+          --uf "${{ inputs.uf }}"
