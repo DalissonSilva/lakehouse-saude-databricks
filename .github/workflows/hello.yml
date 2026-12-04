@@ -13,3 +13,9 @@ jobs:
       - run: echo "Hello, world! Rodando em $(uname -a)"
       - run: date
       - run: curl -sSf -o /dev/null -w "ANS respondeu HTTP %{http_code}\n" https://dadosabertos.ans.gov.br/FTP/PDA/
+      - run: |
+          curl -sSf -O https://dadosabertos.ans.gov.br/FTP/PDA/informacoes_consolidadas_de_beneficiarios-024/202609/pda-024-icb-AL-2026_09.zip
+          unzip -o *.zip && ls -lh
+          head -n 5 *.csv
+          file *.csv
+          wc -l *.csv
