@@ -1,15 +1,21 @@
 name: ingestao-ans
 
 on:
+  schedule:
+    - cron: "0 12 3-12 * *"   # 9h em Brasília, dias 3 a 12: janela de publicação da ANS
   workflow_dispatch:
     inputs:
-      competencia:
-        description: "Competência AAAAMM (ex.: 202609)"
-        required: true
-      uf:
-        description: "UF (ex.: AL)"
-        required: true
+      modo:
+        description: "carregar = o que falta; verificar = detecta republicação"
+        type: choice
+        options: [carregar, verificar]
+        default: carregar
+      ufs:
+        description: "UFs separadas por vírgula"
         default: "AL"
+      competencias:
+        description: "'todas' ou AAAAMM separadas por vírgula"
+        default: "todas"
 
 concurrency:
   group: ingestao-ans
@@ -22,7 +28,12 @@ jobs:
   ingerir:
     runs-on: ubuntu-latest
     environment: dev
-    timeout-minutes: 30
+    timeout-minutes: 120
+    env:
+      DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+      DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+      UFS: ${{ inputs.ufs || 'AL' }}
+      COMPETENCIAS: ${{ inputs.competencias || 'todas' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -33,12 +44,11 @@ jobs:
       - name: Instala dependências
         run: pip install "databricks-sdk>=0.72"
 
-      - name: Extrai da ANS e grava na landing
-        env:
-          DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
-          DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
-        run: >
-          python extracao/ans_icb.py
-          --catalogo saude_dev
-          --competencia "${{ inputs.competencia }}"
-          --uf "${{ inputs.uf }}"
+      # Manual: roda só o modo escolhido. Agendado: carrega o que é novo e depois verifica o histórico.
+      - name: Carrega competências novas
+        if: github.event_name == 'schedule' || inputs.modo == 'carregar'
+        run: python extracao/ans_icb.py carregar --catalogo saude_dev --ufs "$UFS" --competencias "$COMPETENCIAS"
+
+      - name: Verifica republicações
+        if: github.event_name == 'schedule' || inputs.modo == 'verificar'
+        run: python extracao/ans_icb.py verificar --catalogo saude_dev --ufs "$UFS" --competencias "$COMPETENCIAS"

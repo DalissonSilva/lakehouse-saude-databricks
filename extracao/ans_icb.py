@@ -1,7 +1,14 @@
 """Extrai o consolidado de beneficiários da ANS (pda-024) e grava na landing do Databricks.
 
-Contrato com o Databricks: a pasta da competência só é considerada completa
-quando o _manifest.json existe. Ele é sempre o último arquivo gravado.
+Modos:
+  carregar   carrega as competências/UFs do recorte que ainda não têm nenhuma versão
+  verificar  confere se a ANS republicou alguma competência já carregada; se o
+             conteúdo mudou, grava uma NOVA versão (nunca sobrescreve a anterior)
+
+Layout na landing (imutável):
+  /Volumes/<catalogo>/landing/ans/icb/competencia=AAAAMM/uf=XX/versao=N/
+      pda-024-icb-XX-AAAA_MM.csv
+      _manifest.json      <- sempre o último arquivo gravado; sem ele a pasta está incompleta
 """
 import argparse
 import datetime
@@ -9,15 +16,17 @@ import hashlib
 import io
 import json
 import os
+import re
 import tempfile
 import urllib.request
 import zipfile
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 
 from databricks.sdk import WorkspaceClient
 from databricks.sdk.errors import NotFound
 
-VERSAO_EXTRATOR = "0.1.0"
+VERSAO_EXTRATOR = "0.2.0"
 URL_ICB = "https://dadosabertos.ans.gov.br/FTP/PDA/informacoes_consolidadas_de_beneficiarios-024"
 
 # Cabeçalho esperado, conforme o arquivo real de 202609 e o dicionário da ANS.
@@ -32,12 +41,32 @@ COLUNAS_ICB = [
 ]
 
 
-def existe(w: WorkspaceClient, caminho: str) -> bool:
-    try:
-        w.files.get_metadata(caminho)
-        return True
-    except NotFound:
-        return False
+# ---------------------------------------------------------------- ANS (origem)
+
+def competencias_publicadas() -> list[str]:
+    """Pastas AAAAMM publicadas no FTP da ANS, em ordem."""
+    with urllib.request.urlopen(f"{URL_ICB}/", timeout=60) as r:
+        html = r.read().decode("utf-8", errors="replace")
+    return sorted(set(re.findall(r'href="(\d{6})/"', html)))
+
+
+def nome_zip(comp: str, uf: str) -> str:
+    return f"pda-024-icb-{uf}-{comp[:4]}_{comp[4:]}.zip"
+
+
+def url_zip(comp: str, uf: str) -> str:
+    return f"{URL_ICB}/{comp}/{nome_zip(comp, uf)}"
+
+
+def metadados_origem(url: str) -> dict:
+    """Data e tamanho do arquivo na ANS, via HEAD: barato, não baixa o conteúdo."""
+    req = urllib.request.Request(url, method="HEAD")
+    with urllib.request.urlopen(req, timeout=60) as r:
+        modificado = r.headers.get("Last-Modified")
+        return {
+            "origem_modificado_em": parsedate_to_datetime(modificado).isoformat() if modificado else None,
+            "origem_tamanho_bytes": int(r.headers.get("Content-Length") or 0),
+        }
 
 
 def sha256(caminho: Path) -> str:
@@ -48,51 +77,73 @@ def sha256(caminho: Path) -> str:
     return h.hexdigest()
 
 
-def main() -> None:
-    p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--catalogo", required=True, help="ex.: saude_dev")
-    p.add_argument("--competencia", required=True, help="AAAAMM, ex.: 202609")
-    p.add_argument("--uf", default="AL")
-    a = p.parse_args()
+# ---------------------------------------------------------- Databricks (destino)
 
-    comp, uf = a.competencia, a.uf.upper()
-    if len(comp) != 6 or not comp.isdigit():
-        raise SystemExit(f"Competência inválida: {comp!r}. Use AAAAMM.")
+def existe(w: WorkspaceClient, caminho: str) -> bool:
+    try:
+        w.files.get_metadata(caminho)
+        return True
+    except NotFound:
+        return False
 
-    destino = f"/Volumes/{a.catalogo}/landing/ans/icb/competencia={comp}/uf={uf}"
-    w = WorkspaceClient()  # HOST e TOKEN vêm do ambiente (GitHub) ou do perfil do CLI (local)
 
-    if existe(w, f"{destino}/_manifest.json"):
-        print(f"{comp}/{uf} já carregada (manifesto existe). Nada a fazer.")
-        return
+def pasta_base(catalogo: str, comp: str, uf: str) -> str:
+    return f"/Volumes/{catalogo}/landing/ans/icb/competencia={comp}/uf={uf}"
 
-    nome_zip = f"pda-024-icb-{uf}-{comp[:4]}_{comp[4:]}.zip"
-    url = f"{URL_ICB}/{comp}/{nome_zip}"
+
+def versoes_completas(w: WorkspaceClient, base: str) -> list[int]:
+    """Versões com manifesto. Pasta sem manifesto = carga interrompida, é ignorada."""
+    try:
+        entradas = list(w.files.list_directory_contents(base))
+    except NotFound:
+        return []
+    versoes = []
+    for e in entradas:
+        m = re.fullmatch(r"versao=(\d+)", e.name or "")
+        if e.is_directory and m and existe(w, f"{base}/{e.name}/_manifest.json"):
+            versoes.append(int(m.group(1)))
+    return sorted(versoes)
+
+
+def ler_manifesto(w: WorkspaceClient, caminho: str) -> dict:
+    return json.loads(w.files.download(caminho).contents.read().decode("utf-8"))
+
+
+# ---------------------------------------------------------------- carga
+
+def carregar_versao(w: WorkspaceClient, catalogo: str, comp: str, uf: str, versao: int,
+                    sha_anterior: str | None = None) -> dict | None:
+    """Baixa, valida e grava uma versão. Retorna o manifesto, ou None se o conteúdo
+    for idêntico ao da versão anterior (a ANS só mexeu na data do arquivo)."""
+    destino = f"{pasta_base(catalogo, comp, uf)}/versao={versao}"
+    url = url_zip(comp, uf)
+    origem = metadados_origem(url)
 
     with tempfile.TemporaryDirectory(dir=os.environ.get("RUNNER_TEMP")) as tmp:
-        zip_local = Path(tmp) / nome_zip
-        print(f"Baixando {url}")
+        zip_local = Path(tmp) / nome_zip(comp, uf)
         urllib.request.urlretrieve(url, zip_local)
+        sha_zip = sha256(zip_local)
+        if sha_anterior and sha_zip == sha_anterior:
+            return None
 
         with zipfile.ZipFile(zip_local) as z:
             nomes = z.namelist()
             if len(nomes) != 1:
-                raise SystemExit(f"Esperava 1 arquivo no zip, vieram {len(nomes)}: {nomes}")
+                raise SystemExit(f"{comp}/{uf}: esperava 1 arquivo no zip, vieram {nomes}")
             nome_csv = nomes[0]
             z.extract(nome_csv, tmp)
         csv_local = Path(tmp) / nome_csv
 
-        # Validação em fluxo: lê linha a linha, sem carregar o arquivo na memória
+        # Validação em fluxo: linha a linha, sem carregar o arquivo na memória
         with open(csv_local, encoding="utf-8-sig") as f:
             cabecalho = f.readline().rstrip("\r\n").split(";")
             linhas = sum(1 for _ in f)
         if cabecalho != COLUNAS_ICB:
-            raise SystemExit(f"Cabeçalho diferente do esperado: {cabecalho}")
+            raise SystemExit(f"{comp}/{uf}: cabeçalho diferente do esperado: {cabecalho}")
         if linhas == 0:
-            raise SystemExit("Arquivo sem linhas de dados.")
+            raise SystemExit(f"{comp}/{uf}: arquivo sem linhas de dados")
 
         # Pasta sem manifesto nunca foi consumida: sobrescrever o CSV é seguro
-        print(f"Enviando {nome_csv} ({linhas} linhas) para {destino}")
         with open(csv_local, "rb") as f:
             w.files.upload(f"{destino}/{nome_csv}", f, overwrite=True)
 
@@ -100,21 +151,92 @@ def main() -> None:
             "conjunto": "informacoes_consolidadas_de_beneficiarios-024",
             "competencia": comp,
             "uf": uf,
+            "versao": versao,
             "origem": url,
+            **origem,
             "arquivo": nome_csv,
             "linhas": linhas,
-            "sha256_zip": sha256(zip_local),
+            "sha256_zip": sha_zip,
             "extrator": VERSAO_EXTRATOR,
             "baixado_em": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
         }
-        # Último passo: só agora a competência existe para o Databricks
+        # Último passo: só agora a versão existe para o Databricks
         w.files.upload(
             f"{destino}/_manifest.json",
             io.BytesIO(json.dumps(manifesto, ensure_ascii=False, indent=2).encode("utf-8")),
             overwrite=False,
         )
+    return manifesto
 
-    print(json.dumps(manifesto, ensure_ascii=False, indent=2))
+
+def resumo(linhas: list[str]) -> None:
+    """Imprime no log e, no GitHub Actions, também no resumo do run."""
+    texto = "\n".join(linhas)
+    print(texto)
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+            f.write(texto + "\n")
+
+
+def main() -> None:
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("modo", choices=["carregar", "verificar"])
+    p.add_argument("--catalogo", required=True, help="ex.: saude_dev")
+    p.add_argument("--ufs", default="AL", help="lista separada por vírgula, ex.: AL,PE")
+    p.add_argument("--competencias", default="todas",
+                   help="'todas' ou lista AAAAMM separada por vírgula")
+    a = p.parse_args()
+
+    ufs = [u.strip().upper() for u in a.ufs.split(",") if u.strip()]
+    publicadas = competencias_publicadas()
+    if a.competencias == "todas":
+        comps = publicadas
+    else:
+        comps = [c.strip() for c in a.competencias.split(",") if c.strip()]
+        faltando = sorted(set(comps) - set(publicadas))
+        if faltando:
+            raise SystemExit(f"Competências não publicadas pela ANS: {faltando}")
+
+    w = WorkspaceClient()  # HOST e TOKEN vêm do ambiente (GitHub) ou do perfil do CLI (local)
+    relatorio = [f"## ingestao-ans · {a.modo} · {a.catalogo} · UFs {','.join(ufs)}", ""]
+    novas, alteradas, sem_mudanca = 0, 0, 0
+
+    for comp in comps:
+        for uf in ufs:
+            base = pasta_base(a.catalogo, comp, uf)
+            versoes = versoes_completas(w, base)
+
+            if a.modo == "carregar":
+                if versoes:
+                    sem_mudanca += 1
+                    continue
+                m = carregar_versao(w, a.catalogo, comp, uf, versao=1)
+                novas += 1
+                relatorio.append(f"- {comp}/{uf}: carregada versao=1 ({m['linhas']} linhas)")
+
+            else:  # verificar
+                if not versoes:
+                    continue  # nunca carregada: é papel do modo carregar
+                ultima = versoes[-1]
+                atual = ler_manifesto(w, f"{base}/versao={ultima}/_manifest.json")
+                origem = metadados_origem(url_zip(comp, uf))
+                if (origem["origem_modificado_em"] == atual.get("origem_modificado_em")
+                        and origem["origem_tamanho_bytes"] == atual.get("origem_tamanho_bytes")):
+                    sem_mudanca += 1
+                    continue
+                m = carregar_versao(w, a.catalogo, comp, uf, versao=ultima + 1,
+                                    sha_anterior=atual.get("sha256_zip"))
+                if m is None:
+                    sem_mudanca += 1
+                    relatorio.append(f"- {comp}/{uf}: data mudou na ANS, conteúdo idêntico; nada gravado")
+                else:
+                    alteradas += 1
+                    relatorio.append(
+                        f"- ⚠️ {comp}/{uf}: **republicada pela ANS** → gravada versao={ultima + 1} "
+                        f"({atual.get('linhas')} → {m['linhas']} linhas)")
+
+    relatorio += ["", f"Novas: {novas} · Republicadas: {alteradas} · Sem mudança: {sem_mudanca}"]
+    resumo(relatorio)
 
 
 if __name__ == "__main__":

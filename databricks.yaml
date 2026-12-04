@@ -1,0 +1,36 @@
+# Lakehouse de saúde suplementar com dados abertos da ANS.
+# Um único pipeline SDP (restrição do Free: um pipeline ativo por tipo).
+# Catálogos, esquemas e o volume de landing NÃO estão aqui: vêm do infra/bootstrap.sql.
+
+bundle:
+  name: lakehouse_saude
+
+include:
+  - resources/*.yml
+
+variables:
+  catalogo:
+    description: Catálogo do ambiente (um catálogo por ambiente)
+
+# O host do workspace não fica no repositório: vem do perfil do CLI (local)
+# ou da variável DATABRICKS_HOST (GitHub Actions).
+
+targets:
+  dev:
+    mode: development          # recursos prefixados com o usuário, agendas pausadas
+    default: true
+    variables:
+      catalogo: saude_dev
+
+  hml:
+    # Declarado e NÃO implantado no Free: triplicaria cota e pipeline.
+    # Num workspace pago, apontaria para o workspace de homologação.
+    mode: production
+    variables:
+      catalogo: saude_hml
+
+  prd:
+    # Implantado só pelo CD no merge da main, nunca da máquina local.
+    mode: production
+    variables:
+      catalogo: saude_prd
