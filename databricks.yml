@@ -11,6 +11,12 @@ include:
 variables:
   catalogo:
     description: Catálogo do ambiente (um catálogo por ambiente)
+  competencia_inicial:
+    description: >-
+      Primeira competência (AAAAMM) que a bronze aceita. Dev trabalha com um recorte;
+      prd recebe o histórico completo. Baixar este valor num ambiente já carregado
+      exige full refresh da bronze: o Auto Loader marca como lido o arquivo cujas
+      linhas foram descartadas pelo filtro.
 
 # O host do workspace não fica no repositório: vem do perfil do CLI (local)
 # ou da variável DATABRICKS_HOST (GitHub Actions).
@@ -21,6 +27,7 @@ targets:
     default: true
     variables:
       catalogo: saude_dev
+      competencia_inicial: "202601"   # recorte de dev: só 2026, todas as UFs
 
   hml:
     # Declarado e NÃO implantado no Free: triplicaria cota e pipeline.
@@ -28,9 +35,11 @@ targets:
     mode: production
     variables:
       catalogo: saude_hml
+      competencia_inicial: "202601"
 
   prd:
     # Implantado só pelo CD no merge da main, nunca da máquina local.
     mode: production
     variables:
       catalogo: saude_prd
+      competencia_inicial: "202105"   # histórico completo

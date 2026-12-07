@@ -8,7 +8,12 @@ Modos:
 Layout na landing (imutável):
   /Volumes/<catalogo>/landing/ans/icb/competencia=AAAAMM/uf=XX/versao=N/
       pda-024-icb-XX-AAAA_MM.csv
-      _manifest.json      <- sempre o último arquivo gravado; sem ele a pasta está incompleta
+      manifesto.json      <- sempre o último arquivo gravado; sem ele a pasta está incompleta
+
+Até a v0.2.0 o manifesto se chamava _manifest.json. O Spark trata como oculto todo
+arquivo que começa com "_" ou ".", e read_files não o enxergava. As pastas antigas
+recebem uma cópia com o nome novo; enquanto houver pasta só com o nome antigo, o
+extrator aceita os dois (MANIFESTO_LEGADO). Remover o fallback depois da migração.
 """
 import argparse
 import datetime
@@ -26,7 +31,9 @@ from pathlib import Path
 from databricks.sdk import WorkspaceClient
 from databricks.sdk.errors import NotFound
 
-VERSAO_EXTRATOR = "0.2.0"
+VERSAO_EXTRATOR = "0.3.0"
+MANIFESTO = "manifesto.json"
+MANIFESTO_LEGADO = "_manifest.json"   # até a v0.2.0; remover após a migração
 URL_ICB = "https://dadosabertos.ans.gov.br/FTP/PDA/informacoes_consolidadas_de_beneficiarios-024"
 
 # Cabeçalho esperado, conforme o arquivo real de 202609 e o dicionário da ANS.
@@ -91,6 +98,14 @@ def pasta_base(catalogo: str, comp: str, uf: str) -> str:
     return f"/Volumes/{catalogo}/landing/ans/icb/competencia={comp}/uf={uf}"
 
 
+def caminho_manifesto(w: WorkspaceClient, pasta: str) -> str | None:
+    """Manifesto da pasta de versão: o nome atual, ou o legado. None se não houver."""
+    for nome in (MANIFESTO, MANIFESTO_LEGADO):
+        if existe(w, f"{pasta}/{nome}"):
+            return f"{pasta}/{nome}"
+    return None
+
+
 def versoes_completas(w: WorkspaceClient, base: str) -> list[int]:
     """Versões com manifesto. Pasta sem manifesto = carga interrompida, é ignorada."""
     try:
@@ -100,12 +115,15 @@ def versoes_completas(w: WorkspaceClient, base: str) -> list[int]:
     versoes = []
     for e in entradas:
         m = re.fullmatch(r"versao=(\d+)", e.name or "")
-        if e.is_directory and m and existe(w, f"{base}/{e.name}/_manifest.json"):
+        if e.is_directory and m and caminho_manifesto(w, f"{base}/{e.name}"):
             versoes.append(int(m.group(1)))
     return sorted(versoes)
 
 
-def ler_manifesto(w: WorkspaceClient, caminho: str) -> dict:
+def ler_manifesto(w: WorkspaceClient, pasta: str) -> dict:
+    caminho = caminho_manifesto(w, pasta)
+    if caminho is None:
+        raise SystemExit(f"{pasta}: versão sem manifesto")
     return json.loads(w.files.download(caminho).contents.read().decode("utf-8"))
 
 
@@ -162,7 +180,7 @@ def carregar_versao(w: WorkspaceClient, catalogo: str, comp: str, uf: str, versa
         }
         # Último passo: só agora a versão existe para o Databricks
         w.files.upload(
-            f"{destino}/_manifest.json",
+            f"{destino}/{MANIFESTO}",
             io.BytesIO(json.dumps(manifesto, ensure_ascii=False, indent=2).encode("utf-8")),
             overwrite=False,
         )
@@ -218,7 +236,7 @@ def main() -> None:
                 if not versoes:
                     continue  # nunca carregada: é papel do modo carregar
                 ultima = versoes[-1]
-                atual = ler_manifesto(w, f"{base}/versao={ultima}/_manifest.json")
+                atual = ler_manifesto(w, f"{base}/versao={ultima}")
                 origem = metadados_origem(url_zip(comp, uf))
                 if (origem["origem_modificado_em"] == atual.get("origem_modificado_em")
                         and origem["origem_tamanho_bytes"] == atual.get("origem_tamanho_bytes")):

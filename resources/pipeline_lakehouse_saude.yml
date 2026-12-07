@@ -9,6 +9,7 @@ resources:
       continuous: false                # disparado: roda, processa o que chegou e desliga
       configuration:
         landing_icb: /Volumes/${var.catalogo}/landing/ans/icb
+        competencia_inicial: ${var.competencia_inicial}
       event_log:                       # event log publicado no esquema stage, separado dos dados
         catalog: ${var.catalogo}
         schema: stage
