@@ -10,9 +10,13 @@
 --      Quantidades são BIGINT: inteiras e exatas (nada de ponto flutuante).
 --   5. Sem current_timestamp() na seleção: manteria a MV fora do refresh incremental.
 --
--- Chave natural (hipótese, validar unicidade antes de declarar):
+-- Chave natural (validada em 06/12/2026: 9 competências, 142.362.803 linhas, 0 duplicatas):
 --   competencia, cd_operadora, cd_municipio, tp_sexo, de_faixa_etaria,
---   de_faixa_etaria_reaj, cd_plano, tp_vigencia_plano, tipo_vinculo
+--   de_faixa_etaria_reaj, cd_plano, tp_vigencia_plano, tipo_vinculo,
+--   de_contratacao_plano, de_abrg_geografica_plano
+-- Mínima: retirar qualquer uma das 11 gera duplicata (teste em 202609; sem
+-- tp_vigencia_plano são 40 colisões, sem cd_operadora 1.450).
+-- de_segmentacao_plano e cobertura_assist_plan são atributos, não chave.
 
 CREATE OR REFRESH MATERIALIZED VIEW silver_ans.icb_beneficiarios (
   -- Sem competência não há como posicionar a linha: interrompe a atualização
@@ -53,6 +57,8 @@ SELECT
   trim(CD_PLANO)                                        AS cd_plano,
   trim(TP_VIGENCIA_PLANO)                               AS tp_vigencia_plano,
   trim(TIPO_VINCULO)                                    AS tipo_vinculo,
+  trim(DE_CONTRATACAO_PLANO)                            AS de_contratacao_plano,
+  trim(DE_ABRG_GEOGRAFICA_PLANO)                        AS de_abrg_geografica_plano,
 
   -- atributos: trim e vazio -> nulo
   nullif(trim(NM_RAZAO_SOCIAL), '')                     AS nm_razao_social,
@@ -60,9 +66,7 @@ SELECT
   nullif(trim(MODALIDADE_OPERADORA), '')                AS modalidade_operadora,
   nullif(trim(SG_UF), '')                               AS sg_uf,
   nullif(trim(NM_MUNICIPIO), '')                        AS nm_municipio,
-  nullif(trim(DE_CONTRATACAO_PLANO), '')                AS de_contratacao_plano,
   nullif(trim(DE_SEGMENTACAO_PLANO), '')                AS de_segmentacao_plano,
-  nullif(trim(DE_ABRG_GEOGRAFICA_PLANO), '')            AS de_abrg_geografica_plano,
   nullif(trim(COBERTURA_ASSIST_PLAN), '')               AS cobertura_assist_plan,
 
   -- medidas
