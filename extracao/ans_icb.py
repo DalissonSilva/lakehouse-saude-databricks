@@ -11,9 +11,8 @@ Layout na landing (imutável):
       manifesto.json      <- sempre o último arquivo gravado; sem ele a pasta está incompleta
 
 Até a v0.2.0 o manifesto se chamava _manifest.json. O Spark trata como oculto todo
-arquivo que começa com "_" ou ".", e read_files não o enxergava. As pastas antigas
-recebem uma cópia com o nome novo; enquanto houver pasta só com o nome antigo, o
-extrator aceita os dois (MANIFESTO_LEGADO). Remover o fallback depois da migração.
+arquivo que começa com "_" ou ".", e read_files não o enxergava. Migração concluída
+em 07/12/2026 (308 pastas em dev); desde a v0.4.0 só o nome novo é reconhecido.
 """
 import argparse
 import datetime
@@ -31,9 +30,8 @@ from pathlib import Path
 from databricks.sdk import WorkspaceClient
 from databricks.sdk.errors import NotFound
 
-VERSAO_EXTRATOR = "0.3.0"
+VERSAO_EXTRATOR = "0.4.0"
 MANIFESTO = "manifesto.json"
-MANIFESTO_LEGADO = "_manifest.json"   # até a v0.2.0; remover após a migração
 URL_ICB = "https://dadosabertos.ans.gov.br/FTP/PDA/informacoes_consolidadas_de_beneficiarios-024"
 
 # Cabeçalho esperado, conforme o arquivo real de 202609 e o dicionário da ANS.
@@ -99,11 +97,9 @@ def pasta_base(catalogo: str, comp: str, uf: str) -> str:
 
 
 def caminho_manifesto(w: WorkspaceClient, pasta: str) -> str | None:
-    """Manifesto da pasta de versão: o nome atual, ou o legado. None se não houver."""
-    for nome in (MANIFESTO, MANIFESTO_LEGADO):
-        if existe(w, f"{pasta}/{nome}"):
-            return f"{pasta}/{nome}"
-    return None
+    """Manifesto da pasta de versão. None se não houver (carga interrompida)."""
+    caminho = f"{pasta}/{MANIFESTO}"
+    return caminho if existe(w, caminho) else None
 
 
 def versoes_completas(w: WorkspaceClient, base: str) -> list[int]:
