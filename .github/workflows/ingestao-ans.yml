@@ -5,6 +5,11 @@ on:
     - cron: "0 12 3-12 * *"   # 9h em Brasília, dias 3 a 12: janela de publicação da ANS
   workflow_dispatch:
     inputs:
+      ambiente:
+        description: "Ambiente de destino: define o catálogo (saude_<ambiente>) e os secrets usados"
+        type: choice
+        options: [dev, prd]
+        default: dev
       modo:
         description: "carregar = o que falta; verificar = detecta republicação"
         type: choice
@@ -14,11 +19,19 @@ on:
         description: "UFs separadas por vírgula"
         default: "AL"
       competencias:
-        description: "'todas' ou AAAAMM separadas por vírgula"
+        description: "'todas' ou AAAAMM separadas por vírgula (em prd, carregue um ano por execução)"
         default: "todas"
 
+# Execução agendada: ambiente e UFs vêm das variáveis do repositório
+# (Settings > Secrets and variables > Actions > Variables). Sem elas, o
+# comportamento é o de antes: dev, só AL. Virar para prd = criar
+# AMBIENTE_AGENDADO=prd e UFS_AGENDADAS com as 28 UFs, sem mudar código.
+env:
+  AMBIENTE: ${{ inputs.ambiente || vars.AMBIENTE_AGENDADO || 'dev' }}
+
 concurrency:
-  group: ingestao-ans
+  # Uma ingestão por ambiente de cada vez; dev e prd podem rodar em paralelo
+  group: ingestao-ans-${{ inputs.ambiente || vars.AMBIENTE_AGENDADO || 'dev' }}
   cancel-in-progress: false
 
 permissions:
@@ -27,17 +40,31 @@ permissions:
 jobs:
   ingerir:
     runs-on: ubuntu-latest
-    environment: dev
-    timeout-minutes: 120
+    # O environment do GitHub fornece DATABRICKS_HOST e DATABRICKS_TOKEN do ambiente.
+    environment: ${{ inputs.ambiente || vars.AMBIENTE_AGENDADO || 'dev' }}
+    timeout-minutes: 350        # limite do runner hospedado é 6 h; um ano de todas as UFs é carga grande
     env:
       DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
       DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
-      UFS: ${{ inputs.ufs || 'AL' }}
+      UFS: ${{ inputs.ufs || vars.UFS_AGENDADAS || 'AL' }}
       COMPETENCIAS: ${{ inputs.competencias || 'todas' }}
     steps:
-      - uses: actions/checkout@v4
+      - name: Define o catálogo
+        run: |
+          case "$AMBIENTE" in
+            dev|prd) echo "CATALOGO=saude_${AMBIENTE}" >> "$GITHUB_ENV" ;;
+            *) echo "Ambiente inválido: $AMBIENTE" && exit 1 ;;
+          esac
 
-      - uses: actions/setup-python@v5
+      - name: Só a main grava em prd
+        if: env.AMBIENTE == 'prd' && github.ref != 'refs/heads/main'
+        run: |
+          echo "Ingestão em prd só a partir da main (atual: $GITHUB_REF)"
+          exit 1
+
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
@@ -47,8 +74,8 @@ jobs:
       # Manual: roda só o modo escolhido. Agendado: carrega o que é novo e depois verifica o histórico.
       - name: Carrega competências novas
         if: github.event_name == 'schedule' || inputs.modo == 'carregar'
-        run: python extracao/ans_icb.py carregar --catalogo saude_dev --ufs "$UFS" --competencias "$COMPETENCIAS"
+        run: python extracao/ans_icb.py carregar --catalogo "$CATALOGO" --ufs "$UFS" --competencias "$COMPETENCIAS"
 
       - name: Verifica republicações
         if: github.event_name == 'schedule' || inputs.modo == 'verificar'
-        run: python extracao/ans_icb.py verificar --catalogo saude_dev --ufs "$UFS" --competencias "$COMPETENCIAS"
+        run: python extracao/ans_icb.py verificar --catalogo "$CATALOGO" --ufs "$UFS" --competencias "$COMPETENCIAS"
