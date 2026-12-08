@@ -35,7 +35,7 @@ def icb_beneficiarios():
         .option("sep", ";")
         .option("encoding", "UTF-8")              # o arquivo é UTF-8; ver nota sobre o Excel no README
         .option("cloudFiles.inferColumnTypes", "false")
-        .option("pathGlobFilter", "*.csv")        # ignora o manifesto.json (e o _manifest.json legado)
+        .option("pathGlobFilter", "*.csv")        # ignora o manifesto.json
         .load(f"{LANDING_ICB}/competencia=*/uf=*/versao=*/")
         # partições inferidas do caminho, se houver, são substituídas pelas colunas dl_ abaixo
         .drop("competencia", "uf", "versao")
