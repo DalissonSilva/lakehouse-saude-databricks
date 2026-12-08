@@ -33,6 +33,8 @@ targets:
     # Declarado e NÃO implantado no Free: triplicaria cota e pipeline.
     # Num workspace pago, apontaria para o workspace de homologação.
     mode: production
+    workspace:
+      root_path: /Workspace/Shared/.bundle/${bundle.name}/${bundle.target}
     variables:
       catalogo: saude_hml
       competencia_inicial: "202601"
@@ -40,6 +42,10 @@ targets:
   prd:
     # Implantado só pelo CD no merge da main, nunca da máquina local.
     mode: production
+    workspace:
+      # Caminho fixo e compartilhado: uma única cópia de prd, não importa quem
+      # implanta (CD ou, na primeira vez, a máquina local). Sem e-mail no repositório.
+      root_path: /Workspace/Shared/.bundle/${bundle.name}/${bundle.target}
     variables:
       catalogo: saude_prd
       competencia_inicial: "202105"   # histórico completo
