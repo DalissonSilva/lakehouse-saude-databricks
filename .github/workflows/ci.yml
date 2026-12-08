@@ -1,0 +1,45 @@
+name: ci
+
+# Roda em todo PR para a main. Não implanta nada: só prova que o bundle é válido
+# e que o código Python compila. O deploy em prd fica para o cd.yml.
+on:
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.head_ref }}
+  cancel-in-progress: true        # push novo na mesma branch cancela a validação anterior
+
+permissions:
+  contents: read
+
+jobs:
+  validar:
+    runs-on: ubuntu-latest
+    # validate resolve variáveis e consulta o workspace (usuário, caminhos):
+    # precisa de host e token. Usa os secrets do environment dev.
+    environment: dev
+    timeout-minutes: 15
+    env:
+      DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+      DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Python compila
+        run: python -m py_compile extracao/ans_icb.py src/pipeline/bronze/*.py
+
+      - uses: databricks/setup-cli@main
+
+      - name: Bundle válido em dev
+        run: databricks bundle validate -t dev
+
+      - name: Bundle válido em prd
+        run: databricks bundle validate -t prd
+
+      - name: Recursos do bundle
+        run: databricks bundle summary -t dev
