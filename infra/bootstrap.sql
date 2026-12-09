@@ -27,6 +27,9 @@ CREATE SCHEMA IF NOT EXISTS landing
 CREATE VOLUME IF NOT EXISTS landing.ans
   COMMENT 'Landing da ANS: icb/competencia=AAAAMM/uf=XX e cadastros/extracao=AAAAMMDD';
 
+CREATE VOLUME IF NOT EXISTS landing.controle
+  COMMENT 'Eventos das execuções de ingestão fora do Databricks (GitHub Actions): execucoes/<run_id>-<tentativa>-<evento>.json. Lidos pelo pipeline em stage.execucoes';
+
 CREATE SCHEMA IF NOT EXISTS bronze_ans
   COMMENT 'Bronze da ANS: consolidado de beneficiários (append por competência) e cadastros (snapshot CDC)';
 
@@ -62,6 +65,9 @@ CREATE SCHEMA IF NOT EXISTS landing
 
 CREATE VOLUME IF NOT EXISTS landing.ans
   COMMENT 'Landing da ANS: icb/competencia=AAAAMM/uf=XX e cadastros/extracao=AAAAMMDD';
+
+CREATE VOLUME IF NOT EXISTS landing.controle
+  COMMENT 'Eventos das execuções de ingestão fora do Databricks (GitHub Actions): execucoes/<run_id>-<tentativa>-<evento>.json. Lidos pelo pipeline em stage.execucoes';
 
 CREATE SCHEMA IF NOT EXISTS bronze_ans
   COMMENT 'Bronze da ANS: consolidado de beneficiários (append por competência) e cadastros (snapshot CDC)';

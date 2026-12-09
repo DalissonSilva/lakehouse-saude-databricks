@@ -48,6 +48,7 @@ jobs:
       DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
       UFS: ${{ inputs.ufs || vars.UFS_AGENDADAS || 'AL' }}
       COMPETENCIAS: ${{ inputs.competencias || 'todas' }}
+      MODO: ${{ github.event_name == 'schedule' && 'carregar+verificar' || inputs.modo }}
     steps:
       - name: Define o catálogo
         run: |
@@ -71,6 +72,15 @@ jobs:
       - name: Instala dependências
         run: pip install "databricks-sdk>=0.72"
 
+      # Controle de execuções: eventos JSON na landing, lidos pelo pipeline em stage.execucoes.
+      # continue-on-error: o registro nunca derruba a ingestão.
+      - name: Registra início
+        id: inicio
+        continue-on-error: true
+        run: >-
+          python extracao/controle.py inicio --catalogo "$CATALOGO" --ambiente "$AMBIENTE"
+          --modo "$MODO" --ufs "$UFS" --competencias "$COMPETENCIAS"
+
       # Manual: roda só o modo escolhido. Agendado: carrega o que é novo e depois verifica o histórico.
       - name: Carrega competências novas
         if: github.event_name == 'schedule' || inputs.modo == 'carregar'
@@ -79,3 +89,11 @@ jobs:
       - name: Verifica republicações
         if: github.event_name == 'schedule' || inputs.modo == 'verificar'
         run: python extracao/ans_icb.py verificar --catalogo "$CATALOGO" --ufs "$UFS" --competencias "$COMPETENCIAS"
+
+      # Roda também em falha e cancelamento: é o caso que mais importa auditar.
+      - name: Registra fim
+        if: always() && steps.inicio.outcome == 'success'
+        continue-on-error: true
+        env:
+          STATUS_JOB: ${{ job.status }}
+        run: python extracao/controle.py fim --catalogo "$CATALOGO" --status "$STATUS_JOB"

@@ -13,6 +13,9 @@ Layout na landing (imutável):
 Até a v0.2.0 o manifesto se chamava _manifest.json. O Spark trata como oculto todo
 arquivo que começa com "_" ou ".", e read_files não o enxergava. Migração concluída
 em 07/12/2026 (308 pastas em dev); desde a v0.4.0 só o nome novo é reconhecido.
+
+Desde a v0.5.0, ao fim de cada modo (com sucesso ou erro) o extrator registra um evento
+de etapa no controle de execuções (ver controle.py).
 """
 import argparse
 import datetime
@@ -30,7 +33,9 @@ from pathlib import Path
 from databricks.sdk import WorkspaceClient
 from databricks.sdk.errors import NotFound
 
-VERSAO_EXTRATOR = "0.4.0"
+from controle import registrar   # mesmo diretório: extracao/
+
+VERSAO_EXTRATOR = "0.5.0"
 MANIFESTO = "manifesto.json"
 URL_ICB = "https://dadosabertos.ans.gov.br/FTP/PDA/informacoes_consolidadas_de_beneficiarios-024"
 
@@ -213,8 +218,33 @@ def main() -> None:
 
     w = WorkspaceClient()  # HOST e TOKEN vêm do ambiente (GitHub) ou do perfil do CLI (local)
     relatorio = [f"## ingestao-ans · {a.modo} · {a.catalogo} · UFs {','.join(ufs)}", ""]
-    novas, alteradas, sem_mudanca = 0, 0, 0
+    gravadas: list[dict] = []          # o que esta etapa gravou, para o controle de execuções
+    contadores = [0, 0, 0]             # novas, republicadas, sem mudança
+    status, erro = "sucesso", None
 
+    try:
+        processar(w, a, comps, ufs, relatorio, gravadas, contadores)
+    except BaseException as e:         # inclui cancelamento (KeyboardInterrupt)
+        status, erro = "erro", f"{type(e).__name__}: {e}"
+        raise
+    finally:
+        novas, alteradas, sem_mudanca = contadores
+        registrar(w, a.catalogo, "etapa", {
+            "modo": a.modo, "status": status, "erro": erro, "extrator": VERSAO_EXTRATOR,
+            "ufs": ufs, "competencias": comps,
+            "novas": novas, "republicadas": alteradas, "sem_mudanca": sem_mudanca,
+            "itens": gravadas,
+        }, sufixo=a.modo)
+        relatorio += ["", f"Novas: {novas} · Republicadas: {alteradas} · Sem mudança: {sem_mudanca}"]
+        if status == "erro":
+            relatorio.append(f"**Interrompida:** {erro}")
+        resumo(relatorio)
+
+
+def processar(w: WorkspaceClient, a, comps: list[str], ufs: list[str], relatorio: list[str],
+              gravadas: list[dict], contadores: list[int]) -> None:
+    """Laço da carga. contadores = [novas, republicadas, sem_mudanca], atualizado no lugar
+    para que o total parcial chegue ao controle mesmo se a carga cair no meio."""
     for comp in comps:
         for uf in ufs:
             base = pasta_base(a.catalogo, comp, uf)
@@ -222,10 +252,12 @@ def main() -> None:
 
             if a.modo == "carregar":
                 if versoes:
-                    sem_mudanca += 1
+                    contadores[2] += 1
                     continue
                 m = carregar_versao(w, a.catalogo, comp, uf, versao=1)
-                novas += 1
+                contadores[0] += 1
+                gravadas.append({"competencia": comp, "uf": uf, "acao": "carregada",
+                                 "versao": 1, "linhas": m["linhas"]})
                 relatorio.append(f"- {comp}/{uf}: carregada versao=1 ({m['linhas']} linhas)")
 
             else:  # verificar
@@ -236,21 +268,21 @@ def main() -> None:
                 origem = metadados_origem(url_zip(comp, uf))
                 if (origem["origem_modificado_em"] == atual.get("origem_modificado_em")
                         and origem["origem_tamanho_bytes"] == atual.get("origem_tamanho_bytes")):
-                    sem_mudanca += 1
+                    contadores[2] += 1
                     continue
                 m = carregar_versao(w, a.catalogo, comp, uf, versao=ultima + 1,
                                     sha_anterior=atual.get("sha256_zip"))
                 if m is None:
-                    sem_mudanca += 1
+                    contadores[2] += 1
                     relatorio.append(f"- {comp}/{uf}: data mudou na ANS, conteúdo idêntico; nada gravado")
                 else:
-                    alteradas += 1
+                    contadores[1] += 1
+                    gravadas.append({"competencia": comp, "uf": uf, "acao": "republicada",
+                                     "versao": ultima + 1, "linhas": m["linhas"],
+                                     "linhas_versao_anterior": atual.get("linhas")})
                     relatorio.append(
                         f"- ⚠️ {comp}/{uf}: **republicada pela ANS** → gravada versao={ultima + 1} "
                         f"({atual.get('linhas')} → {m['linhas']} linhas)")
-
-    relatorio += ["", f"Novas: {novas} · Republicadas: {alteradas} · Sem mudança: {sem_mudanca}"]
-    resumo(relatorio)
 
 
 if __name__ == "__main__":
