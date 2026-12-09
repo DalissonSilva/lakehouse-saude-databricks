@@ -30,6 +30,10 @@ SELECT
 FROM silver_ans.icb_beneficiarios
 GROUP BY cd_municipio;
 
+-- Ressalva (09/12/2026): com cd_plano = -1 (plano não identificado) a mesma chave
+-- (cd_operadora, '-1', tp_vigencia_plano) aparece com mais de uma segmentação na mesma
+-- competência, e o max_by guarda só uma. Para esses planos, segmentação, contratação e
+-- abrangência da dimensão não representam todas as linhas do fato. Ver a chave da silver.
 CREATE OR REFRESH MATERIALIZED VIEW gold_carteira.d_plano
 COMMENT 'Planos de saúde. Chave composta: cd_operadora, cd_plano, tp_vigencia_plano (conforme dicionário da ANS). Transitória.'
 AS
