@@ -31,7 +31,7 @@ jobs:
           python-version: "3.12"
 
       - name: Python compila
-        run: python -m py_compile extracao/ans_icb.py src/pipeline/bronze/*.py
+        run: python -m py_compile extracao/*.py src/pipeline/bronze/*.py src/pipeline/controle/*.py
 
       - uses: databricks/setup-cli@main
 

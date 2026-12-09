@@ -9,6 +9,7 @@ resources:
       continuous: false                # disparado: roda, processa o que chegou e desliga
       configuration:
         landing_icb: /Volumes/${var.catalogo}/landing/ans/icb
+        landing_controle: /Volumes/${var.catalogo}/landing/controle/execucoes
         competencia_inicial: ${var.competencia_inicial}
       event_log:                       # event log publicado no esquema stage, separado dos dados
         catalog: ${var.catalogo}
@@ -23,3 +24,7 @@ resources:
             path: ../src/pipeline/gold/dimensoes.sql
         - file:
             path: ../src/pipeline/gold/fatos.sql
+        - file:
+            path: ../src/pipeline/controle/execucoes_eventos.py
+        - file:
+            path: ../src/pipeline/controle/execucoes.sql
