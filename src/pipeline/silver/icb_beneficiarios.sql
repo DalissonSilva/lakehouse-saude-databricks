@@ -10,13 +10,23 @@
 --      Quantidades são BIGINT: inteiras e exatas (nada de ponto flutuante).
 --   5. Sem current_timestamp() na seleção: manteria a MV fora do refresh incremental.
 --
--- Chave natural (validada em 06/12/2026: 9 competências, 142.362.803 linhas, 0 duplicatas):
+-- Chave natural, 12 colunas (validada em 09/12/2026 em prd: 202105 a 202610,
+-- 66 competências, 28 UFs, 0 duplicatas):
 --   competencia, cd_operadora, cd_municipio, tp_sexo, de_faixa_etaria,
 --   de_faixa_etaria_reaj, cd_plano, tp_vigencia_plano, tipo_vinculo,
---   de_contratacao_plano, de_abrg_geografica_plano
--- Mínima: retirar qualquer uma das 11 gera duplicata (teste em 202609; sem
--- tp_vigencia_plano são 40 colisões, sem cd_operadora 1.450).
--- de_segmentacao_plano e cobertura_assist_plan são atributos, não chave.
+--   de_contratacao_plano, de_abrg_geografica_plano, de_segmentacao_plano
+-- Histórico: de 06/12 a 09/12 a chave tinha 11 colunas (sem de_segmentacao_plano),
+-- validada só em 2026. No histórico completo, as 11 colunas repetem em 76 grupos
+-- (152 linhas) de 39 competências (202105–202109 e 202205–202502). Todos com
+-- cd_plano = -1 (plano não identificado), em 4 operadoras: 310361, 413267, 324299 e
+-- 325082. Cada par difere só na segmentação (ex.: com e sem obstetrícia): sem plano
+-- identificado, a segmentação deixa de ser atributo do plano e passa a distinguir linhas.
+-- Mínima: retirar qualquer uma das 11 primeiras gera duplicata (teste em 202609; sem
+-- tp_vigencia_plano são 40 colisões, sem cd_operadora 1.450); retirar a segmentação
+-- gera os 76 grupos acima.
+-- de_segmentacao_plano nunca vem nula nem vazia na origem (0 de 963.224.497 linhas da
+-- bronze em 09/12/2026), por isso o nullif abaixo não altera nenhum valor da chave.
+-- cobertura_assist_plan é atributo, não chave.
 
 CREATE OR REFRESH MATERIALIZED VIEW silver_ans.icb_beneficiarios (
   -- Sem competência não há como posicionar a linha: interrompe a atualização
