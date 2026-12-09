@@ -1,0 +1,49 @@
+name: cd
+
+# Implanta o bundle em prd a cada merge na main. Não roda o pipeline nem a ingestão:
+# deploy muda a DEFINIÇÃO (código, configuração); processar dados continua sendo
+# o bundle run, disparado à parte.
+on:
+  push:
+    branches: [main]
+    paths:                      # só o que muda o bundle; docs e scripts avulsos não disparam
+      - databricks.yml
+      - resources/**
+      - src/**
+  workflow_dispatch:            # reimplantar a main sem commit novo (ex.: depois de recriar algo)
+
+concurrency:
+  group: cd-prd
+  cancel-in-progress: false     # nunca interromper um deploy no meio
+
+permissions:
+  contents: read
+
+jobs:
+  implantar:
+    runs-on: ubuntu-latest
+    # Secrets de prd e, se configurado no environment, aprovação manual antes de rodar.
+    environment: prd
+    timeout-minutes: 20
+    env:
+      DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+      DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: databricks/setup-cli@main
+
+      - name: Bundle válido em prd
+        run: databricks bundle validate -t prd
+
+      - name: Implanta em prd
+        run: databricks bundle deploy -t prd
+
+      - name: Resumo do que está implantado
+        run: |
+          {
+            echo "## cd · prd · ${GITHUB_SHA::7}"
+            echo '```'
+            databricks bundle summary -t prd
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
