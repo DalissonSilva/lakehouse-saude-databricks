@@ -37,9 +37,11 @@ version: 0.1
 source: saude_dev.gold_carteira.f_mercado_operadora_uf
 
 joins:
-  - name: operadora
+  # Nome do join diferente de qualquer dimensão: com o mesmo nome, "operadora.x" seria lido
+  # como campo de struct da dimensão "operadora" (erro INVALID_EXTRACT_BASE_FIELD_TYPE).
+  - name: d_operadora
     source: saude_dev.gold_carteira.d_operadora
-    on: source.cd_operadora = operadora.cd_operadora
+    on: source.cd_operadora = d_operadora.cd_operadora
 
 dimensions:
   - name: competencia
@@ -60,9 +62,9 @@ dimensions:
   - name: cd_operadora
     expr: cd_operadora
   - name: operadora
-    expr: operadora.nm_razao_social
+    expr: d_operadora.nm_razao_social
   - name: modalidade
-    expr: operadora.modalidade_operadora
+    expr: d_operadora.modalidade_operadora
   - name: contratacao
     expr: de_contratacao_plano
 
@@ -153,9 +155,11 @@ version: 0.1
 source: saude_prd.gold_carteira.f_mercado_operadora_uf
 
 joins:
-  - name: operadora
+  # Nome do join diferente de qualquer dimensão: com o mesmo nome, "operadora.x" seria lido
+  # como campo de struct da dimensão "operadora" (erro INVALID_EXTRACT_BASE_FIELD_TYPE).
+  - name: d_operadora
     source: saude_prd.gold_carteira.d_operadora
-    on: source.cd_operadora = operadora.cd_operadora
+    on: source.cd_operadora = d_operadora.cd_operadora
 
 dimensions:
   - name: competencia
@@ -176,9 +180,9 @@ dimensions:
   - name: cd_operadora
     expr: cd_operadora
   - name: operadora
-    expr: operadora.nm_razao_social
+    expr: d_operadora.nm_razao_social
   - name: modalidade
-    expr: operadora.modalidade_operadora
+    expr: d_operadora.modalidade_operadora
   - name: contratacao
     expr: de_contratacao_plano
 
