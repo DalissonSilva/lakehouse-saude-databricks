@@ -1,0 +1,3761 @@
+{
+  "datasets": [
+    {
+      "catalog": "saude_dev",
+      "displayName": "Filtro: competências",
+      "name": "ds_filtro_competencia",
+      "queryLines": [
+        "SELECT DISTINCT CAST(competencia AS STRING) AS competencia\n",
+        "FROM mercado\n",
+        "ORDER BY competencia DESC\n"
+      ],
+      "schema": "consumo_carteira"
+    },
+    {
+      "catalog": "saude_dev",
+      "displayName": "Filtro: coberturas",
+      "name": "ds_filtro_cobertura",
+      "queryLines": [
+        "SELECT DISTINCT cobertura\n",
+        "FROM mercado\n"
+      ],
+      "schema": "consumo_carteira"
+    },
+    {
+      "catalog": "saude_dev",
+      "displayName": "Filtro: região e UF",
+      "name": "ds_filtro_territorio",
+      "queryLines": [
+        "SELECT 'Todas' AS regiao, 'Todas' AS uf\n",
+        "UNION ALL\n",
+        "SELECT DISTINCT regiao, 'Todas' FROM mercado\n",
+        "UNION ALL\n",
+        "SELECT DISTINCT regiao, uf FROM mercado\n"
+      ],
+      "schema": "consumo_carteira"
+    },
+    {
+      "catalog": "saude_dev",
+      "displayName": "Série mensal do recorte",
+      "name": "ds_serie",
+      "parameters": [
+        {
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "Médico-hospitalar"
+                }
+              ]
+            }
+          },
+          "displayName": "cobertura",
+          "keyword": "cobertura"
+        },
+        {
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "Todas"
+                }
+              ]
+            }
+          },
+          "displayName": "regiao",
+          "keyword": "regiao"
+        },
+        {
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "Todas"
+                }
+              ]
+            }
+          },
+          "displayName": "uf",
+          "keyword": "uf"
+        }
+      ],
+      "queryLines": [
+        "SELECT competencia,\n",
+        "       ativos,\n",
+        "       ativos - lag(ativos) OVER (ORDER BY competencia)                          AS variacao_mensal,\n",
+        "       round(100 * (ativos / lag(ativos, 12) OVER (ORDER BY competencia) - 1), 2) AS variacao_12m_pct,\n",
+        "       aderidos,\n",
+        "       cancelados,\n",
+        "       saldo,\n",
+        "       round(100 * cancelados / ativos, 2)                                       AS taxa_cancelamento_pct,\n",
+        "       operadoras\n",
+        "FROM (\n",
+        "  SELECT competencia,\n",
+        "         MEASURE(beneficiarios_ativos)        AS ativos,\n",
+        "         MEASURE(beneficiarios_aderidos)      AS aderidos,\n",
+        "         MEASURE(beneficiarios_cancelados)    AS cancelados,\n",
+        "         MEASURE(saldo_movimentacao)          AS saldo,\n",
+        "         MEASURE(operadoras_com_beneficiario) AS operadoras\n",
+        "  FROM mercado\n",
+        "  WHERE cobertura = :cobertura\n",
+        "    AND (:regiao = 'Todas' OR regiao = :regiao)\n",
+        "    AND (:uf = 'Todas' OR uf = :uf)\n",
+        "  GROUP BY competencia\n",
+        ")\n",
+        "ORDER BY competencia\n"
+      ],
+      "schema": "consumo_carteira"
+    },
+    {
+      "catalog": "saude_dev",
+      "displayName": "Cartões da visão geral",
+      "name": "ds_cartoes",
+      "parameters": [
+        {
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "2026-10-01"
+                }
+              ]
+            }
+          },
+          "displayName": "competencia",
+          "keyword": "competencia"
+        },
+        {
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "Médico-hospitalar"
+                }
+              ]
+            }
+          },
+          "displayName": "cobertura",
+          "keyword": "cobertura"
+        },
+        {
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "Todas"
+                }
+              ]
+            }
+          },
+          "displayName": "regiao",
+          "keyword": "regiao"
+        },
+        {
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "Todas"
+                }
+              ]
+            }
+          },
+          "displayName": "uf",
+          "keyword": "uf"
+        }
+      ],
+      "queryLines": [
+        "SELECT *\n",
+        "FROM (\n",
+        "  SELECT competencia,\n",
+        "         ativos,\n",
+        "         ativos - lag(ativos) OVER (ORDER BY competencia)                          AS variacao_mensal,\n",
+        "         round(100 * (ativos / lag(ativos, 12) OVER (ORDER BY competencia) - 1), 2) AS variacao_12m_pct,\n",
+        "         operadoras\n",
+        "  FROM (\n",
+        "    SELECT competencia,\n",
+        "           MEASURE(beneficiarios_ativos)        AS ativos,\n",
+        "           MEASURE(operadoras_com_beneficiario) AS operadoras\n",
+        "    FROM mercado\n",
+        "    WHERE cobertura = :cobertura\n",
+        "      AND (:regiao = 'Todas' OR regiao = :regiao)\n",
+        "      AND (:uf = 'Todas' OR uf = :uf)\n",
+        "    GROUP BY competencia\n",
+        "  )\n",
+        ")\n",
+        "WHERE competencia = CAST(:competencia AS DATE)\n"
+      ],
+      "schema": "consumo_carteira"
+    },
+    {
+      "catalog": "saude_dev",
+      "displayName": "Ativos por região e UF",
+      "name": "ds_regiao_uf",
+      "parameters": [
+        {
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "2026-10-01"
+                }
+              ]
+            }
+          },
+          "displayName": "competencia",
+          "keyword": "competencia"
+        },
+        {
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "Médico-hospitalar"
+                }
+              ]
+            }
+          },
+          "displayName": "cobertura",
+          "keyword": "cobertura"
+        }
+      ],
+      "queryLines": [
+        "SELECT regiao,\n",
+        "       uf,\n",
+        "       MEASURE(beneficiarios_ativos)        AS ativos,\n",
+        "       MEASURE(operadoras_com_beneficiario) AS operadoras\n",
+        "FROM mercado\n",
+        "WHERE competencia = CAST(:competencia AS DATE)\n",
+        "  AND cobertura = :cobertura\n",
+        "GROUP BY regiao, uf\n"
+      ],
+      "schema": "consumo_carteira"
+    },
+    {
+      "catalog": "saude_dev",
+      "displayName": "Ranking das 20 maiores",
+      "name": "ds_ranking",
+      "parameters": [
+        {
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "2026-10-01"
+                }
+              ]
+            }
+          },
+          "displayName": "competencia",
+          "keyword": "competencia"
+        },
+        {
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "Médico-hospitalar"
+                }
+              ]
+            }
+          },
+          "displayName": "cobertura",
+          "keyword": "cobertura"
+        },
+        {
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "Todas"
+                }
+              ]
+            }
+          },
+          "displayName": "regiao",
+          "keyword": "regiao"
+        },
+        {
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "Todas"
+                }
+              ]
+            }
+          },
+          "displayName": "uf",
+          "keyword": "uf"
+        }
+      ],
+      "queryLines": [
+        "SELECT posicao, operadora, modalidade, ativos, participacao_pct,\n",
+        "       aderidos, cancelados, saldo\n",
+        "FROM (\n",
+        "  SELECT row_number() OVER (ORDER BY ativos DESC)        AS posicao,\n",
+        "         operadora, modalidade, ativos,\n",
+        "         round(100 * ativos / sum(ativos) OVER (), 2)    AS participacao_pct,\n",
+        "         aderidos, cancelados, saldo\n",
+        "  FROM (\n",
+        "    SELECT cd_operadora, operadora, modalidade,\n",
+        "           MEASURE(beneficiarios_ativos)     AS ativos,\n",
+        "           MEASURE(beneficiarios_aderidos)   AS aderidos,\n",
+        "           MEASURE(beneficiarios_cancelados) AS cancelados,\n",
+        "           MEASURE(saldo_movimentacao)       AS saldo\n",
+        "    FROM mercado\n",
+        "    WHERE competencia = CAST(:competencia AS DATE)\n",
+        "      AND cobertura = :cobertura\n",
+        "      AND (:regiao = 'Todas' OR regiao = :regiao)\n",
+        "      AND (:uf = 'Todas' OR uf = :uf)\n",
+        "    GROUP BY cd_operadora, operadora, modalidade\n",
+        "  )\n",
+        ")\n",
+        "WHERE posicao <= 20\n"
+      ],
+      "schema": "consumo_carteira"
+    },
+    {
+      "catalog": "saude_dev",
+      "displayName": "Participação das 5 maiores no tempo",
+      "name": "ds_top5_tempo",
+      "parameters": [
+        {
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "2026-10-01"
+                }
+              ]
+            }
+          },
+          "displayName": "competencia",
+          "keyword": "competencia"
+        },
+        {
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "Médico-hospitalar"
+                }
+              ]
+            }
+          },
+          "displayName": "cobertura",
+          "keyword": "cobertura"
+        },
+        {
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "Todas"
+                }
+              ]
+            }
+          },
+          "displayName": "regiao",
+          "keyword": "regiao"
+        },
+        {
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "Todas"
+                }
+              ]
+            }
+          },
+          "displayName": "uf",
+          "keyword": "uf"
+        }
+      ],
+      "queryLines": [
+        "WITH mes AS (\n",
+        "  SELECT competencia, cd_operadora, operadora,\n",
+        "         MEASURE(beneficiarios_ativos) AS ativos\n",
+        "  FROM mercado\n",
+        "  WHERE cobertura = :cobertura\n",
+        "    AND (:regiao = 'Todas' OR regiao = :regiao)\n",
+        "    AND (:uf = 'Todas' OR uf = :uf)\n",
+        "  GROUP BY competencia, cd_operadora, operadora\n",
+        "),\n",
+        "total AS (\n",
+        "  SELECT competencia, sum(ativos) AS total FROM mes GROUP BY competencia\n",
+        "),\n",
+        "top5 AS (\n",
+        "  SELECT cd_operadora FROM mes\n",
+        "  WHERE competencia = CAST(:competencia AS DATE)\n",
+        "  ORDER BY ativos DESC\n",
+        "  LIMIT 5\n",
+        ")\n",
+        "SELECT m.competencia, m.operadora,\n",
+        "       round(100 * m.ativos / t.total, 2) AS participacao_pct\n",
+        "FROM mes m\n",
+        "JOIN total t ON t.competencia = m.competencia\n",
+        "WHERE m.cd_operadora IN (SELECT cd_operadora FROM top5)\n"
+      ],
+      "schema": "consumo_carteira"
+    },
+    {
+      "catalog": "saude_dev",
+      "displayName": "Contratação nas 20 maiores",
+      "name": "ds_contratacao_operadora",
+      "parameters": [
+        {
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "2026-10-01"
+                }
+              ]
+            }
+          },
+          "displayName": "competencia",
+          "keyword": "competencia"
+        },
+        {
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "Médico-hospitalar"
+                }
+              ]
+            }
+          },
+          "displayName": "cobertura",
+          "keyword": "cobertura"
+        },
+        {
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "Todas"
+                }
+              ]
+            }
+          },
+          "displayName": "regiao",
+          "keyword": "regiao"
+        },
+        {
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "Todas"
+                }
+              ]
+            }
+          },
+          "displayName": "uf",
+          "keyword": "uf"
+        }
+      ],
+      "queryLines": [
+        "WITH base AS (\n",
+        "  SELECT cd_operadora, operadora, contratacao_grupo,\n",
+        "         MEASURE(beneficiarios_ativos) AS ativos\n",
+        "  FROM mercado\n",
+        "  WHERE competencia = CAST(:competencia AS DATE)\n",
+        "    AND cobertura = :cobertura\n",
+        "    AND (:regiao = 'Todas' OR regiao = :regiao)\n",
+        "    AND (:uf = 'Todas' OR uf = :uf)\n",
+        "  GROUP BY cd_operadora, operadora, contratacao_grupo\n",
+        "),\n",
+        "top20 AS (\n",
+        "  SELECT cd_operadora FROM base\n",
+        "  GROUP BY cd_operadora\n",
+        "  ORDER BY sum(ativos) DESC\n",
+        "  LIMIT 20\n",
+        ")\n",
+        "SELECT operadora, contratacao_grupo, ativos,\n",
+        "       round(100 * ativos / sum(ativos) OVER (PARTITION BY cd_operadora), 1) AS pct_na_operadora\n",
+        "FROM base\n",
+        "WHERE cd_operadora IN (SELECT cd_operadora FROM top20)\n"
+      ],
+      "schema": "consumo_carteira"
+    },
+    {
+      "catalog": "saude_dev",
+      "displayName": "Concentração por UF",
+      "name": "ds_concentracao_uf",
+      "parameters": [
+        {
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "2026-10-01"
+                }
+              ]
+            }
+          },
+          "displayName": "competencia",
+          "keyword": "competencia"
+        },
+        {
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "Médico-hospitalar"
+                }
+              ]
+            }
+          },
+          "displayName": "cobertura",
+          "keyword": "cobertura"
+        },
+        {
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "Todas"
+                }
+              ]
+            }
+          },
+          "displayName": "regiao",
+          "keyword": "regiao"
+        }
+      ],
+      "queryLines": [
+        "WITH b AS (\n",
+        "  SELECT regiao, uf, cd_operadora,\n",
+        "         MEASURE(beneficiarios_ativos) AS ativos\n",
+        "  FROM mercado\n",
+        "  WHERE competencia = CAST(:competencia AS DATE)\n",
+        "    AND cobertura = :cobertura\n",
+        "    AND uf <> 'XX'\n",
+        "    AND (:regiao = 'Todas' OR regiao = :regiao)\n",
+        "  GROUP BY regiao, uf, cd_operadora\n",
+        "),\n",
+        "s AS (\n",
+        "  SELECT regiao, uf, ativos,\n",
+        "         100 * ativos / sum(ativos) OVER (PARTITION BY uf)          AS p,\n",
+        "         row_number() OVER (PARTITION BY uf ORDER BY ativos DESC)   AS r\n",
+        "  FROM b\n",
+        "  WHERE ativos > 0\n",
+        ")\n",
+        "SELECT regiao, uf,\n",
+        "       sum(ativos)                                AS ativos,\n",
+        "       count(*)                                   AS operadoras,\n",
+        "       round(sum(p * p))                          AS hhi,\n",
+        "       round(sum(CASE WHEN r <= 10 THEN p END), 1) AS top10_pct,\n",
+        "       CASE WHEN sum(p * p) > 2500 THEN 'Alta'\n",
+        "            WHEN sum(p * p) >= 1500 THEN 'Moderada'\n",
+        "            ELSE 'Baixa' END                      AS concentracao\n",
+        "FROM s\n",
+        "GROUP BY regiao, uf\n"
+      ],
+      "schema": "consumo_carteira"
+    },
+    {
+      "catalog": "saude_dev",
+      "displayName": "HHI e top 10 no tempo",
+      "name": "ds_hhi_tempo",
+      "parameters": [
+        {
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "Médico-hospitalar"
+                }
+              ]
+            }
+          },
+          "displayName": "cobertura",
+          "keyword": "cobertura"
+        },
+        {
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "Todas"
+                }
+              ]
+            }
+          },
+          "displayName": "regiao",
+          "keyword": "regiao"
+        },
+        {
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "Todas"
+                }
+              ]
+            }
+          },
+          "displayName": "uf",
+          "keyword": "uf"
+        }
+      ],
+      "queryLines": [
+        "WITH b AS (\n",
+        "  SELECT competencia, cd_operadora,\n",
+        "         MEASURE(beneficiarios_ativos) AS ativos\n",
+        "  FROM mercado\n",
+        "  WHERE cobertura = :cobertura\n",
+        "    AND uf <> 'XX'\n",
+        "    AND (:regiao = 'Todas' OR regiao = :regiao)\n",
+        "    AND (:uf = 'Todas' OR uf = :uf)\n",
+        "  GROUP BY competencia, cd_operadora\n",
+        "),\n",
+        "s AS (\n",
+        "  SELECT competencia,\n",
+        "         100 * ativos / sum(ativos) OVER (PARTITION BY competencia)        AS p,\n",
+        "         row_number() OVER (PARTITION BY competencia ORDER BY ativos DESC) AS r\n",
+        "  FROM b\n",
+        "  WHERE ativos > 0\n",
+        ")\n",
+        "SELECT competencia,\n",
+        "       round(sum(p * p))                           AS hhi,\n",
+        "       round(sum(CASE WHEN r <= 10 THEN p END), 1) AS top10_pct\n",
+        "FROM s\n",
+        "GROUP BY competencia\n",
+        "ORDER BY competencia\n"
+      ],
+      "schema": "consumo_carteira"
+    },
+    {
+      "catalog": "saude_dev",
+      "displayName": "Pirâmide etária",
+      "name": "ds_piramide",
+      "parameters": [
+        {
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "2026-10-01"
+                }
+              ]
+            }
+          },
+          "displayName": "competencia",
+          "keyword": "competencia"
+        },
+        {
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "Médico-hospitalar"
+                }
+              ]
+            }
+          },
+          "displayName": "cobertura",
+          "keyword": "cobertura"
+        },
+        {
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "Todas"
+                }
+              ]
+            }
+          },
+          "displayName": "regiao",
+          "keyword": "regiao"
+        },
+        {
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "Todas"
+                }
+              ]
+            }
+          },
+          "displayName": "uf",
+          "keyword": "uf"
+        }
+      ],
+      "queryLines": [
+        "SELECT faixa_ordem, faixa_etaria, sexo, ativos,\n",
+        "       CASE WHEN sexo = 'M' THEN -ativos ELSE ativos END AS ativos_piramide\n",
+        "FROM (\n",
+        "  SELECT faixa_ordem, faixa_etaria, sexo,\n",
+        "         MEASURE(beneficiarios_ativos) AS ativos\n",
+        "  FROM perfil\n",
+        "  WHERE competencia = CAST(:competencia AS DATE)\n",
+        "    AND cobertura = :cobertura\n",
+        "    AND (:regiao = 'Todas' OR regiao = :regiao)\n",
+        "    AND (:uf = 'Todas' OR uf = :uf)\n",
+        "    AND faixa_ordem < 999\n",
+        "  GROUP BY faixa_ordem, faixa_etaria, sexo\n",
+        ")\n"
+      ],
+      "schema": "consumo_carteira"
+    },
+    {
+      "catalog": "saude_dev",
+      "displayName": "Distribuição: contratação",
+      "name": "ds_dist_contratacao",
+      "parameters": [
+        {
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "2026-10-01"
+                }
+              ]
+            }
+          },
+          "displayName": "competencia",
+          "keyword": "competencia"
+        },
+        {
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "Médico-hospitalar"
+                }
+              ]
+            }
+          },
+          "displayName": "cobertura",
+          "keyword": "cobertura"
+        },
+        {
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "Todas"
+                }
+              ]
+            }
+          },
+          "displayName": "regiao",
+          "keyword": "regiao"
+        },
+        {
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "Todas"
+                }
+              ]
+            }
+          },
+          "displayName": "uf",
+          "keyword": "uf"
+        }
+      ],
+      "queryLines": [
+        "SELECT categoria, ativos, pct\n",
+        "FROM (\n",
+        "WITH base AS (\n",
+        "  SELECT contratacao_grupo, segmentacao, vinculo,\n",
+        "         MEASURE(beneficiarios_ativos) AS ativos\n",
+        "  FROM perfil\n",
+        "  WHERE competencia = CAST(:competencia AS DATE)\n",
+        "    AND cobertura = :cobertura\n",
+        "    AND (:regiao = 'Todas' OR regiao = :regiao)\n",
+        "    AND (:uf = 'Todas' OR uf = :uf)\n",
+        "  GROUP BY contratacao_grupo, segmentacao, vinculo\n",
+        "),\n",
+        "longo AS (\n",
+        "  SELECT 'Contratação' AS dimensao, contratacao_grupo AS categoria, ativos FROM base\n",
+        "  UNION ALL\n",
+        "  SELECT 'Segmentação', segmentacao, ativos FROM base\n",
+        "  UNION ALL\n",
+        "  SELECT 'Vínculo', vinculo, ativos FROM base\n",
+        ")\n",
+        "SELECT dimensao, categoria, ativos,\n",
+        "       round(100 * ativos / sum(ativos) OVER (PARTITION BY dimensao), 2) AS pct\n",
+        "FROM (\n",
+        "  SELECT dimensao, categoria, sum(ativos) AS ativos\n",
+        "  FROM longo\n",
+        "  GROUP BY dimensao, categoria\n",
+        ")\n",
+        ")\n",
+        "WHERE dimensao = 'Contratação'\n"
+      ],
+      "schema": "consumo_carteira"
+    },
+    {
+      "catalog": "saude_dev",
+      "displayName": "Distribuição: segmentação",
+      "name": "ds_dist_segmentacao",
+      "parameters": [
+        {
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "2026-10-01"
+                }
+              ]
+            }
+          },
+          "displayName": "competencia",
+          "keyword": "competencia"
+        },
+        {
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "Médico-hospitalar"
+                }
+              ]
+            }
+          },
+          "displayName": "cobertura",
+          "keyword": "cobertura"
+        },
+        {
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "Todas"
+                }
+              ]
+            }
+          },
+          "displayName": "regiao",
+          "keyword": "regiao"
+        },
+        {
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "Todas"
+                }
+              ]
+            }
+          },
+          "displayName": "uf",
+          "keyword": "uf"
+        }
+      ],
+      "queryLines": [
+        "SELECT categoria, ativos, pct\n",
+        "FROM (\n",
+        "WITH base AS (\n",
+        "  SELECT contratacao_grupo, segmentacao, vinculo,\n",
+        "         MEASURE(beneficiarios_ativos) AS ativos\n",
+        "  FROM perfil\n",
+        "  WHERE competencia = CAST(:competencia AS DATE)\n",
+        "    AND cobertura = :cobertura\n",
+        "    AND (:regiao = 'Todas' OR regiao = :regiao)\n",
+        "    AND (:uf = 'Todas' OR uf = :uf)\n",
+        "  GROUP BY contratacao_grupo, segmentacao, vinculo\n",
+        "),\n",
+        "longo AS (\n",
+        "  SELECT 'Contratação' AS dimensao, contratacao_grupo AS categoria, ativos FROM base\n",
+        "  UNION ALL\n",
+        "  SELECT 'Segmentação', segmentacao, ativos FROM base\n",
+        "  UNION ALL\n",
+        "  SELECT 'Vínculo', vinculo, ativos FROM base\n",
+        ")\n",
+        "SELECT dimensao, categoria, ativos,\n",
+        "       round(100 * ativos / sum(ativos) OVER (PARTITION BY dimensao), 2) AS pct\n",
+        "FROM (\n",
+        "  SELECT dimensao, categoria, sum(ativos) AS ativos\n",
+        "  FROM longo\n",
+        "  GROUP BY dimensao, categoria\n",
+        ")\n",
+        ")\n",
+        "WHERE dimensao = 'Segmentação'\n"
+      ],
+      "schema": "consumo_carteira"
+    },
+    {
+      "catalog": "saude_dev",
+      "displayName": "Distribuição: vínculo",
+      "name": "ds_dist_vinculo",
+      "parameters": [
+        {
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "2026-10-01"
+                }
+              ]
+            }
+          },
+          "displayName": "competencia",
+          "keyword": "competencia"
+        },
+        {
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "Médico-hospitalar"
+                }
+              ]
+            }
+          },
+          "displayName": "cobertura",
+          "keyword": "cobertura"
+        },
+        {
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "Todas"
+                }
+              ]
+            }
+          },
+          "displayName": "regiao",
+          "keyword": "regiao"
+        },
+        {
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "Todas"
+                }
+              ]
+            }
+          },
+          "displayName": "uf",
+          "keyword": "uf"
+        }
+      ],
+      "queryLines": [
+        "SELECT categoria, ativos, pct\n",
+        "FROM (\n",
+        "WITH base AS (\n",
+        "  SELECT contratacao_grupo, segmentacao, vinculo,\n",
+        "         MEASURE(beneficiarios_ativos) AS ativos\n",
+        "  FROM perfil\n",
+        "  WHERE competencia = CAST(:competencia AS DATE)\n",
+        "    AND cobertura = :cobertura\n",
+        "    AND (:regiao = 'Todas' OR regiao = :regiao)\n",
+        "    AND (:uf = 'Todas' OR uf = :uf)\n",
+        "  GROUP BY contratacao_grupo, segmentacao, vinculo\n",
+        "),\n",
+        "longo AS (\n",
+        "  SELECT 'Contratação' AS dimensao, contratacao_grupo AS categoria, ativos FROM base\n",
+        "  UNION ALL\n",
+        "  SELECT 'Segmentação', segmentacao, ativos FROM base\n",
+        "  UNION ALL\n",
+        "  SELECT 'Vínculo', vinculo, ativos FROM base\n",
+        ")\n",
+        "SELECT dimensao, categoria, ativos,\n",
+        "       round(100 * ativos / sum(ativos) OVER (PARTITION BY dimensao), 2) AS pct\n",
+        "FROM (\n",
+        "  SELECT dimensao, categoria, sum(ativos) AS ativos\n",
+        "  FROM longo\n",
+        "  GROUP BY dimensao, categoria\n",
+        ")\n",
+        ")\n",
+        "WHERE dimensao = 'Vínculo'\n"
+      ],
+      "schema": "consumo_carteira"
+    },
+    {
+      "catalog": "saude_dev",
+      "displayName": "Cartões do perfil",
+      "name": "ds_perfil_cartoes",
+      "parameters": [
+        {
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "2026-10-01"
+                }
+              ]
+            }
+          },
+          "displayName": "competencia",
+          "keyword": "competencia"
+        },
+        {
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "Médico-hospitalar"
+                }
+              ]
+            }
+          },
+          "displayName": "cobertura",
+          "keyword": "cobertura"
+        },
+        {
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "Todas"
+                }
+              ]
+            }
+          },
+          "displayName": "regiao",
+          "keyword": "regiao"
+        },
+        {
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "Todas"
+                }
+              ]
+            }
+          },
+          "displayName": "uf",
+          "keyword": "uf"
+        }
+      ],
+      "queryLines": [
+        "SELECT sum(ativos)                                                           AS ativos,\n",
+        "       round(100 * sum(CASE WHEN faixa_60_mais = 'Sim' THEN ativos END) / sum(ativos), 1) AS pct_60_mais,\n",
+        "       round(100 * sum(CASE WHEN sexo = 'F' THEN ativos END) / sum(ativos), 1)            AS pct_feminino\n",
+        "FROM (\n",
+        "  SELECT faixa_60_mais, sexo,\n",
+        "         MEASURE(beneficiarios_ativos) AS ativos\n",
+        "  FROM perfil\n",
+        "  WHERE competencia = CAST(:competencia AS DATE)\n",
+        "    AND cobertura = :cobertura\n",
+        "    AND (:regiao = 'Todas' OR regiao = :regiao)\n",
+        "    AND (:uf = 'Todas' OR uf = :uf)\n",
+        "  GROUP BY faixa_60_mais, sexo\n",
+        ")\n"
+      ],
+      "schema": "consumo_carteira"
+    }
+  ],
+  "pages": [
+    {
+      "displayName": "1. Visão geral",
+      "layout": [
+        {
+          "position": {
+            "height": 1,
+            "width": 6,
+            "x": 0,
+            "y": 0
+          },
+          "widget": {
+            "multilineTextboxSpec": {
+              "lines": [
+                "## Visão geralBeneficiários de planos privados (ANS). Médico e odontológico não se somam: o filtro de cobertura escolhe a carteira."
+              ]
+            },
+            "name": "t_visao"
+          }
+        },
+        {
+          "position": {
+            "height": 2,
+            "width": 2,
+            "x": 0,
+            "y": 1
+          },
+          "widget": {
+            "name": "c_ativos",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_cartoes",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "expression": "SUM(`ativos`)",
+                      "name": "sum(ativos)"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "encodings": {
+                "value": {
+                  "displayName": "Beneficiários ativos",
+                  "fieldName": "sum(ativos)",
+                  "format": {
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "places": 1,
+                      "type": "max"
+                    },
+                    "type": "number"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Beneficiários ativos"
+              },
+              "version": 2,
+              "widgetType": "counter"
+            }
+          }
+        },
+        {
+          "position": {
+            "height": 2,
+            "width": 1,
+            "x": 2,
+            "y": 1
+          },
+          "widget": {
+            "name": "c_var_mes",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_cartoes",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "expression": "SUM(`variacao_mensal`)",
+                      "name": "sum(variacao_mensal)"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "encodings": {
+                "value": {
+                  "displayName": "Variação mensal",
+                  "fieldName": "sum(variacao_mensal)",
+                  "format": {
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "places": 1,
+                      "type": "max"
+                    },
+                    "type": "number"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Variação mensal"
+              },
+              "version": 2,
+              "widgetType": "counter"
+            }
+          }
+        },
+        {
+          "position": {
+            "height": 2,
+            "width": 1,
+            "x": 3,
+            "y": 1
+          },
+          "widget": {
+            "name": "c_var_12m",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_cartoes",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "expression": "SUM(`variacao_12m_pct`)",
+                      "name": "sum(variacao_12m_pct)"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "encodings": {
+                "value": {
+                  "displayName": "Variação em 12 meses",
+                  "fieldName": "sum(variacao_12m_pct)",
+                  "format": {
+                    "decimalPlaces": {
+                      "places": 2,
+                      "type": "max"
+                    },
+                    "suffix": "%",
+                    "type": "number"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Variação em 12 meses"
+              },
+              "version": 2,
+              "widgetType": "counter"
+            }
+          }
+        },
+        {
+          "position": {
+            "height": 2,
+            "width": 2,
+            "x": 4,
+            "y": 1
+          },
+          "widget": {
+            "name": "c_operadoras",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_cartoes",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "expression": "SUM(`operadoras`)",
+                      "name": "sum(operadoras)"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "encodings": {
+                "value": {
+                  "displayName": "Operadoras com beneficiário",
+                  "fieldName": "sum(operadoras)",
+                  "format": {
+                    "decimalPlaces": {
+                      "places": 0,
+                      "type": "max"
+                    },
+                    "type": "number"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Operadoras com beneficiário"
+              },
+              "version": 2,
+              "widgetType": "counter"
+            }
+          }
+        },
+        {
+          "position": {
+            "height": 5,
+            "width": 6,
+            "x": 0,
+            "y": 3
+          },
+          "widget": {
+            "name": "l_ativos",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_serie",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "expression": "`competencia`",
+                      "name": "competencia"
+                    },
+                    {
+                      "expression": "SUM(`ativos`)",
+                      "name": "sum(ativos)"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "data": {
+                "queryName": "main_query"
+              },
+              "encodings": {
+                "label": {
+                  "show": true
+                },
+                "x": {
+                  "displayName": "Competência",
+                  "fieldName": "competencia",
+                  "scale": {
+                    "type": "temporal"
+                  }
+                },
+                "y": {
+                  "displayName": "ativos",
+                  "fieldName": "sum(ativos)",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                }
+              },
+              "frame": {
+                "showDescription": false,
+                "showTitle": true,
+                "title": {
+                  "fields": [],
+                  "value": "Beneficiários ativos por competência"
+                }
+              },
+              "mark": {
+                "lineShape": "smooth",
+                "marker": {
+                  "shape": "circle"
+                }
+              },
+              "version": 3,
+              "widgetType": "line"
+            }
+          }
+        },
+        {
+          "position": {
+            "height": 6,
+            "width": 2,
+            "x": 0,
+            "y": 8
+          },
+          "widget": {
+            "name": "b_regiao",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_regiao_uf",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "expression": "SUM(`ativos`)",
+                      "name": "sum(ativos)"
+                    },
+                    {
+                      "expression": "`regiao`",
+                      "name": "regiao"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "data": {
+                "queryName": "main_query"
+              },
+              "encodings": {
+                "label": {
+                  "show": true
+                },
+                "x": {
+                  "displayName": "ativos",
+                  "fieldName": "sum(ativos)",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "y": {
+                  "displayName": "regiao",
+                  "fieldName": "regiao",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": {
+                  "fields": [],
+                  "value": "Ativos por região"
+                }
+              },
+              "version": 3,
+              "widgetType": "bar"
+            }
+          }
+        },
+        {
+          "position": {
+            "height": 6,
+            "width": 4,
+            "x": 2,
+            "y": 8
+          },
+          "widget": {
+            "name": "b_uf",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_regiao_uf",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "expression": "`regiao`",
+                      "name": "regiao"
+                    },
+                    {
+                      "expression": "`uf`",
+                      "name": "uf"
+                    },
+                    {
+                      "expression": "SUM(`ativos`)",
+                      "name": "sum(ativos)"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "data": {
+                "queryName": "main_query"
+              },
+              "encodings": {
+                "color": {
+                  "displayName": "regiao",
+                  "fieldName": "regiao",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "label": {
+                  "show": true
+                },
+                "x": {
+                  "displayName": "uf",
+                  "fieldName": "uf",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "y": {
+                  "displayName": "ativos",
+                  "fieldName": "sum(ativos)",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": {
+                  "fields": [],
+                  "value": "Ativos por UF"
+                }
+              },
+              "version": 3,
+              "widgetType": "bar"
+            }
+          }
+        }
+      ],
+      "name": "visao_geral",
+      "pageType": "PAGE_TYPE_CANVAS"
+    },
+    {
+      "displayName": "2. Mercado e operadoras",
+      "layout": [
+        {
+          "position": {
+            "height": 1,
+            "width": 6,
+            "x": 0,
+            "y": 0
+          },
+          "widget": {
+            "multilineTextboxSpec": {
+              "lines": [
+                "## Mercado e operadorasParticipação sobre o total do recorte filtrado (competência, cobertura, região, UF). Hapvida e NotreDame Intermédica são o mesmo grupo econômico, com registros ANS separados."
+              ]
+            },
+            "name": "t_mercado"
+          }
+        },
+        {
+          "position": {
+            "height": 7,
+            "width": 6,
+            "x": 0,
+            "y": 1
+          },
+          "widget": {
+            "name": "tb_ranking",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_ranking",
+                  "disaggregated": true,
+                  "fields": [
+                    {
+                      "expression": "`posicao`",
+                      "name": "posicao"
+                    },
+                    {
+                      "expression": "`operadora`",
+                      "name": "operadora"
+                    },
+                    {
+                      "expression": "`modalidade`",
+                      "name": "modalidade"
+                    },
+                    {
+                      "expression": "`ativos`",
+                      "name": "ativos"
+                    },
+                    {
+                      "expression": "`participacao_pct`",
+                      "name": "participacao_pct"
+                    },
+                    {
+                      "expression": "`aderidos`",
+                      "name": "aderidos"
+                    },
+                    {
+                      "expression": "`cancelados`",
+                      "name": "cancelados"
+                    },
+                    {
+                      "expression": "`saldo`",
+                      "name": "saldo"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "encodings": {
+                "columns": [
+                  {
+                    "displayName": "posicao",
+                    "fieldName": "posicao"
+                  },
+                  {
+                    "displayName": "operadora",
+                    "fieldName": "operadora"
+                  },
+                  {
+                    "displayName": "modalidade",
+                    "fieldName": "modalidade"
+                  },
+                  {
+                    "displayName": "ativos",
+                    "fieldName": "ativos"
+                  },
+                  {
+                    "displayName": "participacao_pct",
+                    "fieldName": "participacao_pct"
+                  },
+                  {
+                    "displayName": "aderidos",
+                    "fieldName": "aderidos"
+                  },
+                  {
+                    "displayName": "cancelados",
+                    "fieldName": "cancelados"
+                  },
+                  {
+                    "displayName": "saldo",
+                    "fieldName": "saldo"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "20 maiores operadoras"
+              },
+              "version": 2,
+              "widgetType": "table"
+            }
+          }
+        },
+        {
+          "position": {
+            "height": 8,
+            "width": 3,
+            "x": 0,
+            "y": 8
+          },
+          "widget": {
+            "name": "b_ader_canc",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_ranking",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "expression": "SUM(`aderidos`)",
+                      "name": "sum(aderidos)"
+                    },
+                    {
+                      "expression": "SUM(`cancelados`)",
+                      "name": "sum(cancelados)"
+                    },
+                    {
+                      "expression": "`operadora`",
+                      "name": "operadora"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "data": {
+                "queryName": "main_query"
+              },
+              "encodings": {
+                "label": {
+                  "show": true
+                },
+                "x": {
+                  "fields": [
+                    {
+                      "displayName": "aderidos",
+                      "fieldName": "sum(aderidos)"
+                    },
+                    {
+                      "displayName": "cancelados",
+                      "fieldName": "sum(cancelados)"
+                    }
+                  ],
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "y": {
+                  "displayName": "operadora",
+                  "fieldName": "operadora",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": {
+                  "fields": [],
+                  "value": "Aderidos x cancelados nas 20 maiores"
+                }
+              },
+              "mark": {
+                "layout": "group"
+              },
+              "version": 3,
+              "widgetType": "bar"
+            }
+          }
+        },
+        {
+          "position": {
+            "height": 8,
+            "width": 3,
+            "x": 3,
+            "y": 8
+          },
+          "widget": {
+            "name": "b_contrat_op",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_contratacao_operadora",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "expression": "`contratacao_grupo`",
+                      "name": "contratacao_grupo"
+                    },
+                    {
+                      "expression": "SUM(`ativos`)",
+                      "name": "sum(ativos)"
+                    },
+                    {
+                      "expression": "`operadora`",
+                      "name": "operadora"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "data": {
+                "queryName": "main_query"
+              },
+              "encodings": {
+                "color": {
+                  "displayName": "contratacao_grupo",
+                  "fieldName": "contratacao_grupo",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "label": {
+                  "show": true
+                },
+                "x": {
+                  "displayName": "ativos",
+                  "fieldName": "sum(ativos)",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "y": {
+                  "displayName": "operadora",
+                  "fieldName": "operadora",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": {
+                  "fields": [],
+                  "value": "Tipo de contratação nas 20 maiores"
+                }
+              },
+              "version": 3,
+              "widgetType": "bar"
+            }
+          }
+        },
+        {
+          "position": {
+            "height": 6,
+            "width": 3,
+            "x": 0,
+            "y": 16
+          },
+          "widget": {
+            "name": "l_top5",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_top5_tempo",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "expression": "`operadora`",
+                      "name": "operadora"
+                    },
+                    {
+                      "expression": "`competencia`",
+                      "name": "competencia"
+                    },
+                    {
+                      "expression": "SUM(`participacao_pct`)",
+                      "name": "sum(participacao_pct)"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "data": {
+                "queryName": "main_query"
+              },
+              "encodings": {
+                "color": {
+                  "displayName": "operadora",
+                  "fieldName": "operadora",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "label": {
+                  "show": true
+                },
+                "x": {
+                  "displayName": "Competência",
+                  "fieldName": "competencia",
+                  "scale": {
+                    "type": "temporal"
+                  }
+                },
+                "y": {
+                  "displayName": "participacao_pct",
+                  "fieldName": "sum(participacao_pct)",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": {
+                  "fields": [],
+                  "value": "Participação das 5 maiores no tempo (%)"
+                }
+              },
+              "version": 3,
+              "widgetType": "line"
+            }
+          }
+        },
+        {
+          "position": {
+            "height": 6,
+            "width": 3,
+            "x": 3,
+            "y": 16
+          },
+          "widget": {
+            "name": "l_mov",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_serie",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "expression": "`competencia`",
+                      "name": "competencia"
+                    },
+                    {
+                      "expression": "SUM(`aderidos`)",
+                      "name": "sum(aderidos)"
+                    },
+                    {
+                      "expression": "SUM(`cancelados`)",
+                      "name": "sum(cancelados)"
+                    },
+                    {
+                      "expression": "SUM(`saldo`)",
+                      "name": "sum(saldo)"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "data": {
+                "queryName": "main_query"
+              },
+              "encodings": {
+                "label": {
+                  "show": true
+                },
+                "x": {
+                  "displayName": "Competência",
+                  "fieldName": "competencia",
+                  "scale": {
+                    "type": "temporal"
+                  }
+                },
+                "y": {
+                  "fields": [
+                    {
+                      "displayName": "aderidos",
+                      "fieldName": "sum(aderidos)"
+                    },
+                    {
+                      "displayName": "cancelados",
+                      "fieldName": "sum(cancelados)"
+                    },
+                    {
+                      "displayName": "saldo",
+                      "fieldName": "sum(saldo)"
+                    }
+                  ],
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": {
+                  "fields": [],
+                  "value": "Aderidos, cancelados e saldo por mês"
+                }
+              },
+              "version": 3,
+              "widgetType": "line"
+            }
+          }
+        },
+        {
+          "position": {
+            "height": 1,
+            "width": 6,
+            "x": 0,
+            "y": 22
+          },
+          "widget": {
+            "multilineTextboxSpec": {
+              "lines": [
+                "Odontológico, 202605: pico de aderidos e cancelados com saldo normal, provável migração de carteira entre registros. Aderidos e cancelados ainda a confirmar no dicionário da ANS."
+              ]
+            },
+            "name": "t_mov"
+          }
+        }
+      ],
+      "name": "mercado",
+      "pageType": "PAGE_TYPE_CANVAS"
+    },
+    {
+      "displayName": "3. Concentração",
+      "layout": [
+        {
+          "position": {
+            "height": 1,
+            "width": 6,
+            "x": 0,
+            "y": 0
+          },
+          "widget": {
+            "multilineTextboxSpec": {
+              "lines": [
+                "## ConcentraçãoHHI: abaixo de 1500 pouco concentrado, 1500 a 2500 moderado, acima de 2500 alto. UF XX (não identificada) fica fora. Sem UF escolhida, as linhas mostram o Brasil."
+              ]
+            },
+            "name": "t_conc"
+          }
+        },
+        {
+          "position": {
+            "height": 9,
+            "width": 3,
+            "x": 0,
+            "y": 1
+          },
+          "widget": {
+            "name": "tb_conc",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_concentracao_uf",
+                  "disaggregated": true,
+                  "fields": [
+                    {
+                      "expression": "`uf`",
+                      "name": "uf"
+                    },
+                    {
+                      "expression": "`regiao`",
+                      "name": "regiao"
+                    },
+                    {
+                      "expression": "`operadoras`",
+                      "name": "operadoras"
+                    },
+                    {
+                      "expression": "`hhi`",
+                      "name": "hhi"
+                    },
+                    {
+                      "expression": "`top10_pct`",
+                      "name": "top10_pct"
+                    },
+                    {
+                      "expression": "`concentracao`",
+                      "name": "concentracao"
+                    },
+                    {
+                      "expression": "`ativos`",
+                      "name": "ativos"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "encodings": {
+                "columns": [
+                  {
+                    "displayName": "uf",
+                    "fieldName": "uf"
+                  },
+                  {
+                    "displayName": "regiao",
+                    "fieldName": "regiao"
+                  },
+                  {
+                    "displayName": "operadoras",
+                    "fieldName": "operadoras"
+                  },
+                  {
+                    "displayName": "hhi",
+                    "fieldName": "hhi"
+                  },
+                  {
+                    "displayName": "top10_pct",
+                    "fieldName": "top10_pct"
+                  },
+                  {
+                    "displayName": "concentracao",
+                    "fieldName": "concentracao"
+                  },
+                  {
+                    "displayName": "ativos",
+                    "fieldName": "ativos"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Concentração por UF"
+              },
+              "version": 2,
+              "widgetType": "table"
+            }
+          }
+        },
+        {
+          "position": {
+            "height": 9,
+            "width": 3,
+            "x": 3,
+            "y": 1
+          },
+          "widget": {
+            "name": "b_hhi",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_concentracao_uf",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "expression": "`concentracao`",
+                      "name": "concentracao"
+                    },
+                    {
+                      "expression": "`uf`",
+                      "name": "uf"
+                    },
+                    {
+                      "expression": "SUM(`hhi`)",
+                      "name": "sum(hhi)"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "data": {
+                "queryName": "main_query"
+              },
+              "encodings": {
+                "color": {
+                  "displayName": "concentracao",
+                  "fieldName": "concentracao",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "label": {
+                  "show": true
+                },
+                "x": {
+                  "displayName": "uf",
+                  "fieldName": "uf",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "y": {
+                  "displayName": "hhi",
+                  "fieldName": "sum(hhi)",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": {
+                  "fields": [],
+                  "value": "HHI por UF"
+                }
+              },
+              "version": 3,
+              "widgetType": "bar"
+            }
+          }
+        },
+        {
+          "position": {
+            "height": 6,
+            "width": 3,
+            "x": 0,
+            "y": 10
+          },
+          "widget": {
+            "name": "l_hhi",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_hhi_tempo",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "expression": "`competencia`",
+                      "name": "competencia"
+                    },
+                    {
+                      "expression": "SUM(`hhi`)",
+                      "name": "sum(hhi)"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "data": {
+                "queryName": "main_query"
+              },
+              "encodings": {
+                "label": {
+                  "show": true
+                },
+                "x": {
+                  "displayName": "Competência",
+                  "fieldName": "competencia",
+                  "scale": {
+                    "type": "temporal"
+                  }
+                },
+                "y": {
+                  "displayName": "hhi",
+                  "fieldName": "sum(hhi)",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": {
+                  "fields": [],
+                  "value": "HHI no tempo"
+                }
+              },
+              "version": 3,
+              "widgetType": "line"
+            }
+          }
+        },
+        {
+          "position": {
+            "height": 6,
+            "width": 3,
+            "x": 3,
+            "y": 10
+          },
+          "widget": {
+            "name": "l_top10",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_hhi_tempo",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "expression": "`competencia`",
+                      "name": "competencia"
+                    },
+                    {
+                      "expression": "SUM(`top10_pct`)",
+                      "name": "sum(top10_pct)"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "data": {
+                "queryName": "main_query"
+              },
+              "encodings": {
+                "label": {
+                  "show": true
+                },
+                "x": {
+                  "displayName": "Competência",
+                  "fieldName": "competencia",
+                  "scale": {
+                    "type": "temporal"
+                  }
+                },
+                "y": {
+                  "displayName": "top10_pct",
+                  "fieldName": "sum(top10_pct)",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": {
+                  "fields": [],
+                  "value": "Fatia das 10 maiores no tempo (%)"
+                }
+              },
+              "version": 3,
+              "widgetType": "line"
+            }
+          }
+        }
+      ],
+      "name": "concentracao",
+      "pageType": "PAGE_TYPE_CANVAS"
+    },
+    {
+      "displayName": "4. Perfil",
+      "layout": [
+        {
+          "position": {
+            "height": 1,
+            "width": 12,
+            "x": 0,
+            "y": 0
+          },
+          "widget": {
+            "multilineTextboxSpec": {
+              "lines": [
+                "## PerfilComposição da carteira por idade, sexo, contratação, segmentação e vínculo."
+              ]
+            },
+            "name": "t_perfil"
+          }
+        },
+        {
+          "position": {
+            "height": 2,
+            "width": 4,
+            "x": 0,
+            "y": 1
+          },
+          "widget": {
+            "name": "c_p_ativos",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_perfil_cartoes",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "expression": "SUM(`ativos`)",
+                      "name": "sum(ativos)"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "encodings": {
+                "value": {
+                  "displayName": "Beneficiários ativos",
+                  "fieldName": "sum(ativos)",
+                  "format": {
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "places": 1,
+                      "type": "max"
+                    },
+                    "type": "number"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Beneficiários ativos"
+              },
+              "version": 2,
+              "widgetType": "counter"
+            }
+          }
+        },
+        {
+          "position": {
+            "height": 2,
+            "width": 4,
+            "x": 4,
+            "y": 1
+          },
+          "widget": {
+            "name": "c_60",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_perfil_cartoes",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "expression": "SUM(`pct_60_mais`)",
+                      "name": "sum(pct_60_mais)"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "encodings": {
+                "value": {
+                  "displayName": "Com 60 anos ou mais",
+                  "fieldName": "sum(pct_60_mais)",
+                  "format": {
+                    "decimalPlaces": {
+                      "places": 2,
+                      "type": "max"
+                    },
+                    "suffix": "%",
+                    "type": "number"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Com 60 anos ou mais"
+              },
+              "version": 2,
+              "widgetType": "counter"
+            }
+          }
+        },
+        {
+          "position": {
+            "height": 2,
+            "width": 4,
+            "x": 8,
+            "y": 1
+          },
+          "widget": {
+            "name": "c_fem",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_perfil_cartoes",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "expression": "SUM(`pct_feminino`)",
+                      "name": "sum(pct_feminino)"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "encodings": {
+                "value": {
+                  "displayName": "Feminino",
+                  "fieldName": "sum(pct_feminino)",
+                  "format": {
+                    "decimalPlaces": {
+                      "places": 2,
+                      "type": "max"
+                    },
+                    "suffix": "%",
+                    "type": "number"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Feminino"
+              },
+              "version": 2,
+              "widgetType": "counter"
+            }
+          }
+        },
+        {
+          "position": {
+            "height": 11,
+            "width": 6,
+            "x": 0,
+            "y": 3
+          },
+          "widget": {
+            "name": "b_piramide",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_piramide",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "expression": "`sexo`",
+                      "name": "sexo"
+                    },
+                    {
+                      "expression": "SUM(`ativos_piramide`)",
+                      "name": "sum(ativos_piramide)"
+                    },
+                    {
+                      "expression": "`faixa_etaria`",
+                      "name": "faixa_etaria"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "data": {
+                "queryName": "main_query"
+              },
+              "encodings": {
+                "color": {
+                  "displayName": "sexo",
+                  "fieldName": "sexo",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "label": {
+                  "show": true
+                },
+                "x": {
+                  "displayName": "ativos_piramide",
+                  "fieldName": "sum(ativos_piramide)",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "y": {
+                  "displayName": "faixa_etaria",
+                  "fieldName": "faixa_etaria",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": {
+                  "fields": [],
+                  "value": "Pirâmide etária (masculino à esquerda)"
+                }
+              },
+              "version": 3,
+              "widgetType": "bar"
+            }
+          }
+        },
+        {
+          "position": {
+            "height": 4,
+            "width": 6,
+            "x": 6,
+            "y": 3
+          },
+          "widget": {
+            "name": "b_dist_contratacao",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_dist_contratacao",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "expression": "SUM(`pct`)",
+                      "name": "sum(pct)"
+                    },
+                    {
+                      "expression": "`categoria`",
+                      "name": "categoria"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "data": {
+                "queryName": "main_query"
+              },
+              "encodings": {
+                "label": {
+                  "show": true
+                },
+                "x": {
+                  "displayName": "pct",
+                  "fieldName": "sum(pct)",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "y": {
+                  "displayName": "categoria",
+                  "fieldName": "categoria",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": {
+                  "fields": [],
+                  "value": "Tipo de contratação (%)"
+                }
+              },
+              "version": 3,
+              "widgetType": "bar"
+            }
+          }
+        },
+        {
+          "position": {
+            "height": 4,
+            "width": 6,
+            "x": 6,
+            "y": 7
+          },
+          "widget": {
+            "name": "b_dist_segmentacao",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_dist_segmentacao",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "expression": "SUM(`pct`)",
+                      "name": "sum(pct)"
+                    },
+                    {
+                      "expression": "`categoria`",
+                      "name": "categoria"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "data": {
+                "queryName": "main_query"
+              },
+              "encodings": {
+                "label": {
+                  "show": true
+                },
+                "x": {
+                  "displayName": "pct",
+                  "fieldName": "sum(pct)",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "y": {
+                  "displayName": "categoria",
+                  "fieldName": "categoria",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": {
+                  "fields": [],
+                  "value": "Segmentação assistencial (%)"
+                }
+              },
+              "version": 3,
+              "widgetType": "bar"
+            }
+          }
+        },
+        {
+          "position": {
+            "height": 3,
+            "width": 6,
+            "x": 6,
+            "y": 11
+          },
+          "widget": {
+            "name": "b_dist_vinculo",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_dist_vinculo",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "expression": "SUM(`pct`)",
+                      "name": "sum(pct)"
+                    },
+                    {
+                      "expression": "`categoria`",
+                      "name": "categoria"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "data": {
+                "queryName": "main_query"
+              },
+              "encodings": {
+                "label": {
+                  "show": true
+                },
+                "x": {
+                  "displayName": "pct",
+                  "fieldName": "sum(pct)",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "y": {
+                  "displayName": "categoria",
+                  "fieldName": "categoria",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": {
+                  "fields": [],
+                  "value": "Vínculo (%)"
+                }
+              },
+              "version": 3,
+              "widgetType": "bar"
+            }
+          }
+        }
+      ],
+      "layoutVersion": "GRID_V1",
+      "name": "perfil",
+      "pageType": "PAGE_TYPE_CANVAS"
+    },
+    {
+      "displayName": "Filtros",
+      "layout": [
+        {
+          "position": {
+            "height": 1,
+            "width": 1,
+            "x": 0,
+            "y": 0
+          },
+          "widget": {
+            "name": "f_competencia",
+            "queries": [
+              {
+                "name": "opt_competencia",
+                "query": {
+                  "datasetName": "ds_filtro_competencia",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "expression": "`competencia`",
+                      "name": "competencia"
+                    },
+                    {
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)",
+                      "name": "competencia_associativity"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "param_competencia_ds_cartoes",
+                "query": {
+                  "datasetName": "ds_cartoes",
+                  "disaggregated": false,
+                  "parameters": [
+                    {
+                      "keyword": "competencia",
+                      "name": "competencia"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "param_competencia_ds_regiao_uf",
+                "query": {
+                  "datasetName": "ds_regiao_uf",
+                  "disaggregated": false,
+                  "parameters": [
+                    {
+                      "keyword": "competencia",
+                      "name": "competencia"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "param_competencia_ds_ranking",
+                "query": {
+                  "datasetName": "ds_ranking",
+                  "disaggregated": false,
+                  "parameters": [
+                    {
+                      "keyword": "competencia",
+                      "name": "competencia"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "param_competencia_ds_top5_tempo",
+                "query": {
+                  "datasetName": "ds_top5_tempo",
+                  "disaggregated": false,
+                  "parameters": [
+                    {
+                      "keyword": "competencia",
+                      "name": "competencia"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "param_competencia_ds_contratacao_operadora",
+                "query": {
+                  "datasetName": "ds_contratacao_operadora",
+                  "disaggregated": false,
+                  "parameters": [
+                    {
+                      "keyword": "competencia",
+                      "name": "competencia"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "param_competencia_ds_concentracao_uf",
+                "query": {
+                  "datasetName": "ds_concentracao_uf",
+                  "disaggregated": false,
+                  "parameters": [
+                    {
+                      "keyword": "competencia",
+                      "name": "competencia"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "param_competencia_ds_piramide",
+                "query": {
+                  "datasetName": "ds_piramide",
+                  "disaggregated": false,
+                  "parameters": [
+                    {
+                      "keyword": "competencia",
+                      "name": "competencia"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "param_competencia_ds_dist_contratacao",
+                "query": {
+                  "datasetName": "ds_dist_contratacao",
+                  "disaggregated": false,
+                  "parameters": [
+                    {
+                      "keyword": "competencia",
+                      "name": "competencia"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "param_competencia_ds_dist_segmentacao",
+                "query": {
+                  "datasetName": "ds_dist_segmentacao",
+                  "disaggregated": false,
+                  "parameters": [
+                    {
+                      "keyword": "competencia",
+                      "name": "competencia"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "param_competencia_ds_dist_vinculo",
+                "query": {
+                  "datasetName": "ds_dist_vinculo",
+                  "disaggregated": false,
+                  "parameters": [
+                    {
+                      "keyword": "competencia",
+                      "name": "competencia"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "param_competencia_ds_perfil_cartoes",
+                "query": {
+                  "datasetName": "ds_perfil_cartoes",
+                  "disaggregated": false,
+                  "parameters": [
+                    {
+                      "keyword": "competencia",
+                      "name": "competencia"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "encodings": {
+                "fields": [
+                  {
+                    "displayName": "Competência",
+                    "fieldName": "competencia",
+                    "queryName": "opt_competencia"
+                  },
+                  {
+                    "parameterName": "competencia",
+                    "queryName": "param_competencia_ds_cartoes"
+                  },
+                  {
+                    "parameterName": "competencia",
+                    "queryName": "param_competencia_ds_regiao_uf"
+                  },
+                  {
+                    "parameterName": "competencia",
+                    "queryName": "param_competencia_ds_ranking"
+                  },
+                  {
+                    "parameterName": "competencia",
+                    "queryName": "param_competencia_ds_top5_tempo"
+                  },
+                  {
+                    "parameterName": "competencia",
+                    "queryName": "param_competencia_ds_contratacao_operadora"
+                  },
+                  {
+                    "parameterName": "competencia",
+                    "queryName": "param_competencia_ds_concentracao_uf"
+                  },
+                  {
+                    "parameterName": "competencia",
+                    "queryName": "param_competencia_ds_piramide"
+                  },
+                  {
+                    "parameterName": "competencia",
+                    "queryName": "param_competencia_ds_dist_contratacao"
+                  },
+                  {
+                    "parameterName": "competencia",
+                    "queryName": "param_competencia_ds_dist_segmentacao"
+                  },
+                  {
+                    "parameterName": "competencia",
+                    "queryName": "param_competencia_ds_dist_vinculo"
+                  },
+                  {
+                    "parameterName": "competencia",
+                    "queryName": "param_competencia_ds_perfil_cartoes"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Competência"
+              },
+              "version": 2,
+              "widgetType": "filter-single-select"
+            }
+          }
+        },
+        {
+          "position": {
+            "height": 1,
+            "width": 1,
+            "x": 0,
+            "y": 1
+          },
+          "widget": {
+            "name": "f_cobertura",
+            "queries": [
+              {
+                "name": "opt_cobertura",
+                "query": {
+                  "datasetName": "ds_filtro_cobertura",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "expression": "`cobertura`",
+                      "name": "cobertura"
+                    },
+                    {
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)",
+                      "name": "cobertura_associativity"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "param_cobertura_ds_serie",
+                "query": {
+                  "datasetName": "ds_serie",
+                  "disaggregated": false,
+                  "parameters": [
+                    {
+                      "keyword": "cobertura",
+                      "name": "cobertura"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "param_cobertura_ds_cartoes",
+                "query": {
+                  "datasetName": "ds_cartoes",
+                  "disaggregated": false,
+                  "parameters": [
+                    {
+                      "keyword": "cobertura",
+                      "name": "cobertura"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "param_cobertura_ds_regiao_uf",
+                "query": {
+                  "datasetName": "ds_regiao_uf",
+                  "disaggregated": false,
+                  "parameters": [
+                    {
+                      "keyword": "cobertura",
+                      "name": "cobertura"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "param_cobertura_ds_ranking",
+                "query": {
+                  "datasetName": "ds_ranking",
+                  "disaggregated": false,
+                  "parameters": [
+                    {
+                      "keyword": "cobertura",
+                      "name": "cobertura"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "param_cobertura_ds_top5_tempo",
+                "query": {
+                  "datasetName": "ds_top5_tempo",
+                  "disaggregated": false,
+                  "parameters": [
+                    {
+                      "keyword": "cobertura",
+                      "name": "cobertura"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "param_cobertura_ds_contratacao_operadora",
+                "query": {
+                  "datasetName": "ds_contratacao_operadora",
+                  "disaggregated": false,
+                  "parameters": [
+                    {
+                      "keyword": "cobertura",
+                      "name": "cobertura"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "param_cobertura_ds_concentracao_uf",
+                "query": {
+                  "datasetName": "ds_concentracao_uf",
+                  "disaggregated": false,
+                  "parameters": [
+                    {
+                      "keyword": "cobertura",
+                      "name": "cobertura"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "param_cobertura_ds_hhi_tempo",
+                "query": {
+                  "datasetName": "ds_hhi_tempo",
+                  "disaggregated": false,
+                  "parameters": [
+                    {
+                      "keyword": "cobertura",
+                      "name": "cobertura"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "param_cobertura_ds_piramide",
+                "query": {
+                  "datasetName": "ds_piramide",
+                  "disaggregated": false,
+                  "parameters": [
+                    {
+                      "keyword": "cobertura",
+                      "name": "cobertura"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "param_cobertura_ds_dist_contratacao",
+                "query": {
+                  "datasetName": "ds_dist_contratacao",
+                  "disaggregated": false,
+                  "parameters": [
+                    {
+                      "keyword": "cobertura",
+                      "name": "cobertura"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "param_cobertura_ds_dist_segmentacao",
+                "query": {
+                  "datasetName": "ds_dist_segmentacao",
+                  "disaggregated": false,
+                  "parameters": [
+                    {
+                      "keyword": "cobertura",
+                      "name": "cobertura"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "param_cobertura_ds_dist_vinculo",
+                "query": {
+                  "datasetName": "ds_dist_vinculo",
+                  "disaggregated": false,
+                  "parameters": [
+                    {
+                      "keyword": "cobertura",
+                      "name": "cobertura"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "param_cobertura_ds_perfil_cartoes",
+                "query": {
+                  "datasetName": "ds_perfil_cartoes",
+                  "disaggregated": false,
+                  "parameters": [
+                    {
+                      "keyword": "cobertura",
+                      "name": "cobertura"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "encodings": {
+                "fields": [
+                  {
+                    "displayName": "Cobertura",
+                    "fieldName": "cobertura",
+                    "queryName": "opt_cobertura"
+                  },
+                  {
+                    "parameterName": "cobertura",
+                    "queryName": "param_cobertura_ds_serie"
+                  },
+                  {
+                    "parameterName": "cobertura",
+                    "queryName": "param_cobertura_ds_cartoes"
+                  },
+                  {
+                    "parameterName": "cobertura",
+                    "queryName": "param_cobertura_ds_regiao_uf"
+                  },
+                  {
+                    "parameterName": "cobertura",
+                    "queryName": "param_cobertura_ds_ranking"
+                  },
+                  {
+                    "parameterName": "cobertura",
+                    "queryName": "param_cobertura_ds_top5_tempo"
+                  },
+                  {
+                    "parameterName": "cobertura",
+                    "queryName": "param_cobertura_ds_contratacao_operadora"
+                  },
+                  {
+                    "parameterName": "cobertura",
+                    "queryName": "param_cobertura_ds_concentracao_uf"
+                  },
+                  {
+                    "parameterName": "cobertura",
+                    "queryName": "param_cobertura_ds_hhi_tempo"
+                  },
+                  {
+                    "parameterName": "cobertura",
+                    "queryName": "param_cobertura_ds_piramide"
+                  },
+                  {
+                    "parameterName": "cobertura",
+                    "queryName": "param_cobertura_ds_dist_contratacao"
+                  },
+                  {
+                    "parameterName": "cobertura",
+                    "queryName": "param_cobertura_ds_dist_segmentacao"
+                  },
+                  {
+                    "parameterName": "cobertura",
+                    "queryName": "param_cobertura_ds_dist_vinculo"
+                  },
+                  {
+                    "parameterName": "cobertura",
+                    "queryName": "param_cobertura_ds_perfil_cartoes"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Cobertura"
+              },
+              "version": 2,
+              "widgetType": "filter-single-select"
+            }
+          }
+        },
+        {
+          "position": {
+            "height": 1,
+            "width": 1,
+            "x": 0,
+            "y": 2
+          },
+          "widget": {
+            "name": "f_regiao",
+            "queries": [
+              {
+                "name": "opt_regiao",
+                "query": {
+                  "datasetName": "ds_filtro_territorio",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "expression": "`regiao`",
+                      "name": "regiao"
+                    },
+                    {
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)",
+                      "name": "regiao_associativity"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "param_regiao_ds_serie",
+                "query": {
+                  "datasetName": "ds_serie",
+                  "disaggregated": false,
+                  "parameters": [
+                    {
+                      "keyword": "regiao",
+                      "name": "regiao"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "param_regiao_ds_cartoes",
+                "query": {
+                  "datasetName": "ds_cartoes",
+                  "disaggregated": false,
+                  "parameters": [
+                    {
+                      "keyword": "regiao",
+                      "name": "regiao"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "param_regiao_ds_ranking",
+                "query": {
+                  "datasetName": "ds_ranking",
+                  "disaggregated": false,
+                  "parameters": [
+                    {
+                      "keyword": "regiao",
+                      "name": "regiao"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "param_regiao_ds_top5_tempo",
+                "query": {
+                  "datasetName": "ds_top5_tempo",
+                  "disaggregated": false,
+                  "parameters": [
+                    {
+                      "keyword": "regiao",
+                      "name": "regiao"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "param_regiao_ds_contratacao_operadora",
+                "query": {
+                  "datasetName": "ds_contratacao_operadora",
+                  "disaggregated": false,
+                  "parameters": [
+                    {
+                      "keyword": "regiao",
+                      "name": "regiao"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "param_regiao_ds_concentracao_uf",
+                "query": {
+                  "datasetName": "ds_concentracao_uf",
+                  "disaggregated": false,
+                  "parameters": [
+                    {
+                      "keyword": "regiao",
+                      "name": "regiao"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "param_regiao_ds_hhi_tempo",
+                "query": {
+                  "datasetName": "ds_hhi_tempo",
+                  "disaggregated": false,
+                  "parameters": [
+                    {
+                      "keyword": "regiao",
+                      "name": "regiao"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "param_regiao_ds_piramide",
+                "query": {
+                  "datasetName": "ds_piramide",
+                  "disaggregated": false,
+                  "parameters": [
+                    {
+                      "keyword": "regiao",
+                      "name": "regiao"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "param_regiao_ds_dist_contratacao",
+                "query": {
+                  "datasetName": "ds_dist_contratacao",
+                  "disaggregated": false,
+                  "parameters": [
+                    {
+                      "keyword": "regiao",
+                      "name": "regiao"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "param_regiao_ds_dist_segmentacao",
+                "query": {
+                  "datasetName": "ds_dist_segmentacao",
+                  "disaggregated": false,
+                  "parameters": [
+                    {
+                      "keyword": "regiao",
+                      "name": "regiao"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "param_regiao_ds_dist_vinculo",
+                "query": {
+                  "datasetName": "ds_dist_vinculo",
+                  "disaggregated": false,
+                  "parameters": [
+                    {
+                      "keyword": "regiao",
+                      "name": "regiao"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "param_regiao_ds_perfil_cartoes",
+                "query": {
+                  "datasetName": "ds_perfil_cartoes",
+                  "disaggregated": false,
+                  "parameters": [
+                    {
+                      "keyword": "regiao",
+                      "name": "regiao"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "encodings": {
+                "fields": [
+                  {
+                    "displayName": "Região",
+                    "fieldName": "regiao",
+                    "queryName": "opt_regiao"
+                  },
+                  {
+                    "parameterName": "regiao",
+                    "queryName": "param_regiao_ds_serie"
+                  },
+                  {
+                    "parameterName": "regiao",
+                    "queryName": "param_regiao_ds_cartoes"
+                  },
+                  {
+                    "parameterName": "regiao",
+                    "queryName": "param_regiao_ds_ranking"
+                  },
+                  {
+                    "parameterName": "regiao",
+                    "queryName": "param_regiao_ds_top5_tempo"
+                  },
+                  {
+                    "parameterName": "regiao",
+                    "queryName": "param_regiao_ds_contratacao_operadora"
+                  },
+                  {
+                    "parameterName": "regiao",
+                    "queryName": "param_regiao_ds_concentracao_uf"
+                  },
+                  {
+                    "parameterName": "regiao",
+                    "queryName": "param_regiao_ds_hhi_tempo"
+                  },
+                  {
+                    "parameterName": "regiao",
+                    "queryName": "param_regiao_ds_piramide"
+                  },
+                  {
+                    "parameterName": "regiao",
+                    "queryName": "param_regiao_ds_dist_contratacao"
+                  },
+                  {
+                    "parameterName": "regiao",
+                    "queryName": "param_regiao_ds_dist_segmentacao"
+                  },
+                  {
+                    "parameterName": "regiao",
+                    "queryName": "param_regiao_ds_dist_vinculo"
+                  },
+                  {
+                    "parameterName": "regiao",
+                    "queryName": "param_regiao_ds_perfil_cartoes"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Região"
+              },
+              "version": 2,
+              "widgetType": "filter-single-select"
+            }
+          }
+        },
+        {
+          "position": {
+            "height": 1,
+            "width": 1,
+            "x": 0,
+            "y": 3
+          },
+          "widget": {
+            "name": "f_uf",
+            "queries": [
+              {
+                "name": "opt_uf",
+                "query": {
+                  "datasetName": "ds_filtro_territorio",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "expression": "`uf`",
+                      "name": "uf"
+                    },
+                    {
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)",
+                      "name": "uf_associativity"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "param_uf_ds_serie",
+                "query": {
+                  "datasetName": "ds_serie",
+                  "disaggregated": false,
+                  "parameters": [
+                    {
+                      "keyword": "uf",
+                      "name": "uf"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "param_uf_ds_cartoes",
+                "query": {
+                  "datasetName": "ds_cartoes",
+                  "disaggregated": false,
+                  "parameters": [
+                    {
+                      "keyword": "uf",
+                      "name": "uf"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "param_uf_ds_ranking",
+                "query": {
+                  "datasetName": "ds_ranking",
+                  "disaggregated": false,
+                  "parameters": [
+                    {
+                      "keyword": "uf",
+                      "name": "uf"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "param_uf_ds_top5_tempo",
+                "query": {
+                  "datasetName": "ds_top5_tempo",
+                  "disaggregated": false,
+                  "parameters": [
+                    {
+                      "keyword": "uf",
+                      "name": "uf"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "param_uf_ds_contratacao_operadora",
+                "query": {
+                  "datasetName": "ds_contratacao_operadora",
+                  "disaggregated": false,
+                  "parameters": [
+                    {
+                      "keyword": "uf",
+                      "name": "uf"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "param_uf_ds_hhi_tempo",
+                "query": {
+                  "datasetName": "ds_hhi_tempo",
+                  "disaggregated": false,
+                  "parameters": [
+                    {
+                      "keyword": "uf",
+                      "name": "uf"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "param_uf_ds_piramide",
+                "query": {
+                  "datasetName": "ds_piramide",
+                  "disaggregated": false,
+                  "parameters": [
+                    {
+                      "keyword": "uf",
+                      "name": "uf"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "param_uf_ds_dist_contratacao",
+                "query": {
+                  "datasetName": "ds_dist_contratacao",
+                  "disaggregated": false,
+                  "parameters": [
+                    {
+                      "keyword": "uf",
+                      "name": "uf"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "param_uf_ds_dist_segmentacao",
+                "query": {
+                  "datasetName": "ds_dist_segmentacao",
+                  "disaggregated": false,
+                  "parameters": [
+                    {
+                      "keyword": "uf",
+                      "name": "uf"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "param_uf_ds_dist_vinculo",
+                "query": {
+                  "datasetName": "ds_dist_vinculo",
+                  "disaggregated": false,
+                  "parameters": [
+                    {
+                      "keyword": "uf",
+                      "name": "uf"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "param_uf_ds_perfil_cartoes",
+                "query": {
+                  "datasetName": "ds_perfil_cartoes",
+                  "disaggregated": false,
+                  "parameters": [
+                    {
+                      "keyword": "uf",
+                      "name": "uf"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "encodings": {
+                "fields": [
+                  {
+                    "displayName": "UF",
+                    "fieldName": "uf",
+                    "queryName": "opt_uf"
+                  },
+                  {
+                    "parameterName": "uf",
+                    "queryName": "param_uf_ds_serie"
+                  },
+                  {
+                    "parameterName": "uf",
+                    "queryName": "param_uf_ds_cartoes"
+                  },
+                  {
+                    "parameterName": "uf",
+                    "queryName": "param_uf_ds_ranking"
+                  },
+                  {
+                    "parameterName": "uf",
+                    "queryName": "param_uf_ds_top5_tempo"
+                  },
+                  {
+                    "parameterName": "uf",
+                    "queryName": "param_uf_ds_contratacao_operadora"
+                  },
+                  {
+                    "parameterName": "uf",
+                    "queryName": "param_uf_ds_hhi_tempo"
+                  },
+                  {
+                    "parameterName": "uf",
+                    "queryName": "param_uf_ds_piramide"
+                  },
+                  {
+                    "parameterName": "uf",
+                    "queryName": "param_uf_ds_dist_contratacao"
+                  },
+                  {
+                    "parameterName": "uf",
+                    "queryName": "param_uf_ds_dist_segmentacao"
+                  },
+                  {
+                    "parameterName": "uf",
+                    "queryName": "param_uf_ds_dist_vinculo"
+                  },
+                  {
+                    "parameterName": "uf",
+                    "queryName": "param_uf_ds_perfil_cartoes"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "UF"
+              },
+              "version": 2,
+              "widgetType": "filter-single-select"
+            }
+          }
+        }
+      ],
+      "name": "filtros_globais",
+      "pageType": "PAGE_TYPE_GLOBAL_FILTERS"
+    }
+  ],
+  "uiSettings": {
+    "applyModeEnabled": false,
+    "theme": {
+      "widgetHeaderAlignment": "ALIGNMENT_UNSPECIFIED"
+    }
+  }
+}

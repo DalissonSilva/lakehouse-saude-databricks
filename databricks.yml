@@ -17,6 +17,10 @@ variables:
       prd recebe o histórico completo. Baixar este valor num ambiente já carregado
       exige full refresh da bronze: o Auto Loader marca como lido o arquivo cujas
       linhas foram descartadas pelo filtro.
+  warehouse_id:
+    description: SQL warehouse dos dashboards, resolvido pelo nome (sem id no repositório)
+    lookup:
+      warehouse: Serverless Starter Warehouse
 
 # O host do workspace não fica no repositório: vem do perfil do CLI (local)
 # ou da variável DATABRICKS_HOST (GitHub Actions).
