@@ -44,33 +44,39 @@ GROUP BY competencia, cd_operadora, sg_uf;
 -- medido em prd na 202610 (projeção para 66 competências entre parênteses).
 -- Aderidos e cancelados: somados como movimentação do mês, A VALIDAR no dicionário
 -- da ANS antes de publicar indicadores de fluxo.
+-- cobertura_assist_plan (11/12/2026): o consolidado traz planos médico-hospitalares e
+-- odontológicos juntos. Sem ela no grão, ativos somariam vínculos dos dois mercados e
+-- participação, top 10 e HHI comparariam operadoras de mercados diferentes. Com ela o
+-- volume chega no máximo ao dobro (202610: 10,4 mi linhas médico + 5,4 mi odonto na silver).
 
--- Mercado e operadoras: competência × operadora × UF × contratação
--- (20.644 linhas/mês, ~1,4 mi). Páginas 1 a 3 do dashboard.
+-- Mercado e operadoras: competência × operadora × UF × contratação × cobertura
+-- (sem cobertura: 20.644 linhas/mês, ~1,4 mi; com ela, até o dobro). Páginas 1 a 3.
 -- Substituirá f_carteira_operadora_uf, que fica até o dashboard estar de pé.
 CREATE OR REFRESH MATERIALIZED VIEW gold_carteira.f_mercado_operadora_uf (
   CONSTRAINT ativos_nao_negativos EXPECT (qt_beneficiario_ativo >= 0)
 )
-COMMENT 'Mercado mensal por operadora, UF e tipo de contratação: ativos, aderidos e cancelados. Grão fixo: competencia, cd_operadora, sg_uf, de_contratacao_plano.'
+COMMENT 'Mercado mensal por operadora, UF, tipo de contratação e cobertura (médico-hospitalar ou odontológica): ativos, aderidos e cancelados. Grão fixo: competencia, cd_operadora, sg_uf, de_contratacao_plano, cobertura_assist_plan.'
 AS
 SELECT
   competencia,
   cd_operadora,
   sg_uf,
   de_contratacao_plano,
+  cobertura_assist_plan,
   sum(qt_beneficiario_ativo)      AS qt_beneficiario_ativo,
   sum(qt_beneficiario_aderido)    AS qt_beneficiario_aderido,
   sum(qt_beneficiario_cancelado)  AS qt_beneficiario_cancelado,
   count(*)                        AS qt_linhas_origem
 FROM silver_ans.icb_beneficiarios
-GROUP BY competencia, cd_operadora, sg_uf, de_contratacao_plano;
+GROUP BY competencia, cd_operadora, sg_uf, de_contratacao_plano, cobertura_assist_plan;
 
--- Perfil da carteira, sem operadora (44.556 linhas/mês, ~2,9 mi). Página 4.
+-- Perfil da carteira, sem operadora, com cobertura (sem cobertura: 44.556 linhas/mês,
+-- ~2,9 mi; com ela, até o dobro). Página 4.
 -- Perfil POR operadora daria 13,4 mi de linhas: fica de fora até uma pergunta pedir.
 CREATE OR REFRESH MATERIALIZED VIEW gold_carteira.f_perfil_uf (
   CONSTRAINT ativos_nao_negativos EXPECT (qt_beneficiario_ativo >= 0)
 )
-COMMENT 'Perfil mensal da carteira por UF: sexo, faixa etária, contratação, segmentação e vínculo. Grão fixo: competencia, sg_uf, tp_sexo, de_faixa_etaria, de_contratacao_plano, de_segmentacao_plano, tipo_vinculo.'
+COMMENT 'Perfil mensal da carteira por UF: sexo, faixa etária, contratação, segmentação, vínculo e cobertura. Grão fixo: competencia, sg_uf, tp_sexo, de_faixa_etaria, de_contratacao_plano, de_segmentacao_plano, tipo_vinculo, cobertura_assist_plan.'
 AS
 SELECT
   competencia,
@@ -80,10 +86,11 @@ SELECT
   de_contratacao_plano,
   de_segmentacao_plano,
   tipo_vinculo,
+  cobertura_assist_plan,
   sum(qt_beneficiario_ativo)      AS qt_beneficiario_ativo,
   sum(qt_beneficiario_aderido)    AS qt_beneficiario_aderido,
   sum(qt_beneficiario_cancelado)  AS qt_beneficiario_cancelado,
   count(*)                        AS qt_linhas_origem
 FROM silver_ans.icb_beneficiarios
 GROUP BY competencia, sg_uf, tp_sexo, de_faixa_etaria, de_contratacao_plano,
-         de_segmentacao_plano, tipo_vinculo;
+         de_segmentacao_plano, tipo_vinculo, cobertura_assist_plan;
