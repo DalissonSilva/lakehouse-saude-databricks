@@ -4,6 +4,8 @@ Lakehouse de ponta a ponta sobre o **consolidado de beneficiários da ANS**: tod
 
 O objetivo é mostrar, num projeto público e reproduzível, as mesmas práticas de uma plataforma corporativa: landing imutável, camadas com responsabilidade clara, chave natural validada, reconciliação entre camadas, ambientes separados, deploy de produção só pelo CD e uma camada semântica única para o consumo.
 
+O Free Edition impõe restrições: um workspace, um pipeline ativo, só serverless e autenticação por token pessoal. Por isso, cada seção traz um bloco **No ambiente corporativo**, que diz o que foi feito aqui, por que foi feito assim e como ficaria numa plataforma de produção.
+
 ![Fluxo completo](docs/img/fluxo_completo.png)
 
 ## Sumário
@@ -42,6 +44,11 @@ O dashboard responde a quatro perguntas sobre o mercado de planos de saúde:
 
 Fluxo mensal: a ANS publica entre os dias 3 e 12. A ingestão agendada roda nesses dias às 9h (Brasília), carrega o que é novo e verifica republicações por HEAD request contra o manifesto. Depois o pipeline é disparado, e só o que mudou é reprocessado.
 
+> **No ambiente corporativo**
+> - **Ingestão:** sairia do GitHub Actions e iria para um job do próprio Databricks ou para o orquestrador da empresa (Airflow, Azure Data Factory), rodando dentro da rede corporativa. Aqui o Actions foi usado porque é gratuito, agenda bem e mantém a extração separada do processamento.
+> - **Landing:** seria um *external volume* sobre o bucket da empresa (S3, ADLS ou GCS), com política de retenção e ciclo de vida no próprio storage.
+> - **Disparo:** o pipeline rodaria por gatilho de chegada de arquivo ou de atualização de tabela, sem depender de horário.
+
 ## Camadas e objetos
 
 Um catálogo por ambiente (`saude_dev`, `saude_prd`), criado pelo `infra/bootstrap.sql`.
@@ -61,6 +68,11 @@ Um catálogo por ambiente (`saude_dev`, `saude_prd`), criado pelo `infra/bootstr
 
 A chave natural da silver tem 12 colunas: `competencia`, `cd_operadora`, `cd_municipio`, `tp_sexo`, `de_faixa_etaria`, `de_faixa_etaria_reaj`, `cd_plano`, `tp_vigencia_plano`, `tipo_vinculo`, `de_contratacao_plano`, `de_abrg_geografica_plano` e `de_segmentacao_plano`. Ela foi validada no histórico completo (66 competências, 28 UFs, zero duplicatas). Retirar qualquer coluna gera duplicata. O motivo de cada uma está documentado no próprio SQL.
 
+> **No ambiente corporativo**
+> - **Separação por domínio:** fontes e domínios teriam pipelines e bundles próprios (por exemplo, um bundle da fonte ANS e um do domínio carteira), desacoplados por gatilho de atualização de tabela. Aqui tudo está num pipeline só por limite do Free.
+> - **Permissões:** acesso por grupo do diretório corporativo (AD/Entra ID), nunca por pessoa. Leitura da gold e do consumo para analistas, escrita só para a identidade do pipeline.
+> - **Dado sensível:** esta base é pública e agregada, sem CPF nem dado assistencial individual. Numa base interna, entrariam *row filters* e *column masks* do Unity Catalog nas colunas sensíveis.
+
 ## Qualidade e reconciliação
 
 **Expectations na silver:**
@@ -78,6 +90,10 @@ A chave natural da silver tem 12 colunas: `competencia`, `cd_operadora`, `cd_mun
 **Reconciliação** (`verificacao_competencias.sql`, com o catálogo como variável): por competência, compara as linhas do manifesto, da bronze (versão vigente), da silver e da gold detalhada com as linhas de origem somadas nos fatos agregados. Tudo precisa bater (`confere = true`). Também verifica a unicidade da chave de 12 colunas. A regra é não ajustar nenhuma regra para fazer número bater: diferença se investiga.
 
 **Metric views:** o script de criação termina com uma conferência das medidas contra a silver, que precisa retornar zero linhas.
+
+> **No ambiente corporativo**
+> - **Alertas:** as métricas das expectations e o resultado da reconciliação, que ficam no event log e no esquema `stage`, alimentariam alertas automáticos (SQL alerts ou monitoramento da empresa), em vez de conferência manual.
+> - **Testes no CI:** testes unitários das transformações e verificação de contrato de esquema antes do merge.
 
 ## Ambientes e entrega (CI/CD)
 
@@ -105,9 +121,16 @@ Um target `hml` está declarado no bundle e não é implantado. No Free, ele dup
 
 **Segredos:** host e token ficam nos *environments* `dev` e `prd` do GitHub. O repositório não guarda id de workspace, de warehouse nem e-mail. O caminho de prd usa interpolação do usuário, e o warehouse do dashboard é resolvido por `lookup` do nome.
 
+> **No ambiente corporativo**
+> - **Quem implanta em prd** é um *service principal* (identidade técnica), configurado no bundle com `run_as`. O CD autentica por OAuth máquina a máquina ou por federação OIDC do GitHub, sem token pessoal. Aqui o CD usa o token pessoal do autor, porque o Free tem um único usuário.
+> - **Workspaces separados por ambiente**, com cada catálogo vinculado só ao seu workspace (*workspace-catalog binding*). Aqui os ambientes são catálogos no mesmo workspace.
+> - **Homologação entre dev e prd:** o target `hml` já está declarado no bundle para isso.
+> - **Aprovações obrigatórias:** *branch protection* na `main` com revisão de outra pessoa e CI verde exigidos, CODEOWNERS por pasta e aprovação manual (*required reviewers*) no environment de prd antes do deploy.
+> - **Desenvolvimento em equipe:** cada pessoa usa a própria CLI com login OAuth e implanta a própria cópia de dev. O `mode: development` prefixa os recursos com o nome do usuário, então ninguém sobrescreve o trabalho de outro.
+
 ## Consumo
 
-**Metric views** (`consumo/metric_views_carteira.sql`, esquema `consumo_carteira`). Definem uma vez as medidas e dimensões usadas pelo dashboard, e pelo SQL ad hoc.
+**Metric views** (`consumo/metric_views_carteira.sql`, esquema `consumo_carteira`). Definem uma vez as medidas e dimensões usadas pelo dashboard e pelo SQL ad hoc.
 
 | Metric view | Fonte | Dimensões | Medidas |
 |---|---|---|---|
@@ -132,6 +155,11 @@ ORDER BY ALL;
 
 Os datasets não têm catálogo no nome. `dataset_catalog: ${var.catalogo}` faz o mesmo arquivo ler dev ou prd. O layout é editado no UI, na cópia de dev, e trazido para o repositório com `bundle generate dashboard --resource`.
 
+> **No ambiente corporativo**
+> - **Metric views pelo CD:** seriam aplicadas por um job do bundle, com o CD aplicando em prd, sem passo manual. Aqui são aplicadas à mão, com a mesma regra de dev antes do merge e prd depois.
+> - **Permissões de leitura:** o dashboard e as metric views seriam compartilhados com grupos do AD. Com `embed_credentials: false`, cada pessoa só vê o que o Unity Catalog permite a ela.
+> - **Perguntas em linguagem natural:** a mesma camada semântica atenderia o Genie, porque as medidas ficam definidas uma vez só.
+
 ## Como rodar
 
 Pré-requisitos:
@@ -146,6 +174,12 @@ Pré-requisitos:
 5. **Conferência:** rode `verificacao_competencias.sql` com `saude_dev`. Todas as linhas devem dar `confere = true`.
 6. **Metric views:** rode a seção dev de `consumo/metric_views_carteira.sql` e a conferência do fim do arquivo.
 7. **Produção:** faça o merge na `main`. O CD implanta o bundle em prd. Para a ingestão agendada em prd, crie as variáveis `AMBIENTE_AGENDADO=prd` e `UFS_AGENDADAS`.
+
+Para rodar os scripts manuais (verificação e metric views) a partir da `main`, use um *Git folder* do Databricks apontando para este repositório, só para leitura: faça *Pull* antes de usar e nunca faça commit por ele. Mudanças continuam indo por PR.
+
+> **No ambiente corporativo**
+> - **Bootstrap pela plataforma:** catálogos, esquemas, volumes e permissões viriam por infraestrutura como código (Terraform), mantida pelo time de plataforma.
+> - **Segredos:** em cofre corporativo (Key Vault, Secrets Manager) ou *secret scopes* do Databricks.
 
 ## Estrutura do repositório
 
@@ -164,17 +198,20 @@ verificacao_competencias.sql   reconciliação entre camadas
 
 ## Decisões de arquitetura
 
-- **Ingestão fora do Databricks.** O download da ANS roda no GitHub Actions e grava no volume. O Databricks só lê o que já está na landing, o que separa a responsabilidade de extração da de processamento.
-- **Landing imutável e versionada.** Uma republicação da ANS vira `versao=N+1` e nunca sobrescreve. Isso dá auditoria completa e reprocessamento sem perda.
-- **Bronze em append, silver com versão vigente.** A troca de versão acontece na silver, por regra, sem full refresh e sem apagar histórico.
-- **Silver sem regra de negócio.** É o espelho tratado da origem, no mesmo grão. Regras e agregações ficam na gold.
-- **Chave natural validada no histórico completo, não numa amostra.** A 12ª coluna (`de_segmentacao_plano`) só apareceu como necessária ao testar todas as competências.
-- **Fatos agregados para consumo.** O fato no grão da ANS tem cerca de 16 milhões de linhas por mês e fica para análise ad hoc. O dashboard lê fatos agregados de dezenas de milhares de linhas por mês.
-- **Cobertura no grão dos fatos agregados.** Médico-hospitalar e odontológico são mercados diferentes e não se somam.
-- **Metric views como camada semântica.** Medidas definidas uma vez. Variações, participação e HHI ficam no dashboard, porque dependem do recorte.
-- **Um único pipeline.** Restrição do Free, um pipeline ativo por tipo. Bronze, silver, gold e controle ficam no mesmo DAG.
-- **Prd só pelo CD.** A máquina local nunca implanta em prd. O que é aplicado à mão (bootstrap e metric views) segue a mesma regra: dev antes do merge como teste, prd depois do merge a partir da `main`.
-- **Nenhum identificador de ambiente no repositório.** Host e token ficam em environments, o caminho de prd vem por interpolação, o warehouse por lookup e o catálogo por variável.
+| Decisão | Por quê | No ambiente corporativo |
+|---|---|---|
+| Ingestão fora do Databricks (GitHub Actions) | separa extração de processamento. O Databricks só lê o que já está na landing | job do Databricks ou orquestrador corporativo, dentro da rede da empresa |
+| Landing imutável e versionada | republicação vira `versao=N+1`: auditoria completa e reprocessamento sem perda | mesma regra, sobre *external volume* no bucket da empresa |
+| Bronze em append, silver com versão vigente | a troca de versão acontece por regra, sem full refresh e sem apagar histórico | igual |
+| Silver sem regra de negócio | espelho tratado da origem, no mesmo grão. Regras e agregações ficam na gold | igual |
+| Chave natural validada no histórico completo | a 12ª coluna (`de_segmentacao_plano`) só apareceu testando todas as competências | igual, com o teste de unicidade virando alerta automático |
+| Fatos agregados para consumo | o grão da ANS tem cerca de 16 milhões de linhas por mês. O dashboard lê dezenas de milhares | igual. É também a principal alavanca de custo de consulta |
+| Cobertura no grão dos fatos | médico-hospitalar e odontológico são mercados diferentes e não se somam | igual |
+| Metric views como camada semântica | medidas definidas uma vez. Variação, participação e HHI ficam no dashboard porque dependem do recorte | igual, servindo também o Genie e outras ferramentas de BI |
+| Um único pipeline | limite do Free: um pipeline ativo por tipo | pipelines e bundles separados por fonte e por domínio |
+| Prd só pelo CD | a máquina local nunca implanta em prd | igual, com *service principal* e aprovação obrigatória |
+| Nenhum identificador de ambiente no repositório | host e token em environments, caminho por interpolação, warehouse por lookup, catálogo por variável | igual, com autenticação OAuth ou OIDC no lugar do token |
+| Só serverless | único compute do Free | serverless ou compute clássico com *cluster policies*, escolhido por custo e carga |
 
 ## Números
 
@@ -191,3 +228,7 @@ Medidos em prd em dezembro de 2026, competência 202610.
 | Operadoras com beneficiário (médico-hospitalar) | 665 |
 | Ingestão mensal sem novidades | cerca de 13 min de carga e 51 min de verificação de republicações |
 | Pipeline sem mudança na origem | atualização incremental, sem reprocessar as camadas |
+
+> **No ambiente corporativo**
+> - **Custo como requisito:** consumo de DBUs por pipeline, warehouse e job (tabelas de sistema de billing), somado ao custo de instâncias, quando o compute é clássico, e ao de armazenamento na nuvem. Os recursos teriam tags de centro de custo e orçamento com alerta.
+> - **No Free não há cobrança.** Os tempos acima servem de base para estimar o custo equivalente.
