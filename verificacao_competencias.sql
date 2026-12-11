@@ -42,6 +42,14 @@ gold_detalhe AS (
 gold_resumo AS (
   SELECT date_format(competencia, 'yyyyMM') AS competencia, sum(qt_linhas_origem) AS linhas
   FROM IDENTIFIER(catalogo || '.gold_carteira.f_carteira_operadora_uf') GROUP BY 1
+),
+gold_mercado AS (
+  SELECT date_format(competencia, 'yyyyMM') AS competencia, sum(qt_linhas_origem) AS linhas
+  FROM IDENTIFIER(catalogo || '.gold_carteira.f_mercado_operadora_uf') GROUP BY 1
+),
+gold_perfil AS (
+  SELECT date_format(competencia, 'yyyyMM') AS competencia, sum(qt_linhas_origem) AS linhas
+  FROM IDENTIFIER(catalogo || '.gold_carteira.f_perfil_uf') GROUP BY 1
 )
 SELECT o.competencia,
        o.ufs,
@@ -50,13 +58,18 @@ SELECT o.competencia,
        s.linhas  AS silver,
        gd.linhas AS gold_detalhe,
        gr.linhas AS gold_resumo,
+       gm.linhas AS gold_mercado,
+       gp.linhas AS gold_perfil,
        (o.linhas = b.linhas AND b.linhas = s.linhas
-        AND s.linhas = gd.linhas AND gd.linhas = gr.linhas) AS confere
+        AND s.linhas = gd.linhas AND gd.linhas = gr.linhas
+        AND gr.linhas = gm.linhas AND gm.linhas = gp.linhas) AS confere
 FROM origem o
 LEFT JOIN bronze_vigente b USING (competencia)
 LEFT JOIN silver s         USING (competencia)
 LEFT JOIN gold_detalhe gd  USING (competencia)
 LEFT JOIN gold_resumo gr   USING (competencia)
+LEFT JOIN gold_mercado gm  USING (competencia)
+LEFT JOIN gold_perfil gp   USING (competencia)
 ORDER BY o.competencia;
 
 -- Unicidade da chave natural da silver, 12 colunas (validada em 09/12/2026 em prd,
