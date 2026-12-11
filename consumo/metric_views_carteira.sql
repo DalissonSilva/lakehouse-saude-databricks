@@ -10,6 +10,11 @@
 --
 -- Desenho: documento "Indicadores e dashboard da carteira de beneficiários".
 --
+-- cobertura: o consolidado da ANS mistura planos médico-hospitalares e odontológicos.
+-- Indicadores de mercado (participação, top 10, HHI) só fazem sentido DENTRO de uma
+-- cobertura. O dashboard filtra médico-hospitalar por padrão. Depende da coluna
+-- cobertura_assist_plan nos fatos da gold (aplicar depois do pipeline que a criou).
+--
 -- Aplicação: manual, fora do bundle (como o bootstrap), depois do pipeline ter criado
 -- os fatos. CREATE OR REPLACE: rodar de novo só redefine as views.
 --
@@ -67,6 +72,17 @@ dimensions:
     expr: d_operadora.modalidade_operadora
   - name: contratacao
     expr: de_contratacao_plano
+  - name: cobertura
+    expr: cobertura_assist_plan
+  # Coletivo empresarial, coletivo por adesão e individual ou familiar somam ~99,97% dos
+  # ativos. Combinações e variantes "com/sem patrocínio" vão para Outros.
+  - name: contratacao_grupo
+    expr: "CASE de_contratacao_plano
+             WHEN 'Coletivo Empresarial'   THEN 'Coletivo empresarial'
+             WHEN 'Coletivo por Adesão'    THEN 'Coletivo por adesão'
+             WHEN 'Individual ou Familiar' THEN 'Individual ou familiar'
+             ELSE 'Outros'
+           END"
 
 measures:
   # ESTOQUE (semiaditivo): soma entre UFs, operadoras e perfis, NUNCA entre competências.
@@ -118,12 +134,38 @@ dimensions:
     expr: tp_sexo
   - name: faixa_etaria
     expr: de_faixa_etaria
+  # Ordem numérica das faixas da ANS ("Menos de 1 ano" = 0, "80 anos ou mais" = 80,
+  # "Informada Incorreta" = 999): a ordem alfabética põe "5 a 9" depois de "45 a 49".
+  - name: faixa_ordem
+    expr: "CASE
+             WHEN de_faixa_etaria LIKE 'Menos%' THEN 0
+             WHEN de_faixa_etaria RLIKE '^[0-9]' THEN CAST(regexp_extract(de_faixa_etaria, '^([0-9]+)', 1) AS INT)
+             ELSE 999
+           END"
+  - name: faixa_60_mais
+    expr: "CASE
+             WHEN de_faixa_etaria RLIKE '^[0-9]'
+                  AND CAST(regexp_extract(de_faixa_etaria, '^([0-9]+)', 1) AS INT) >= 60 THEN 'Sim'
+             WHEN de_faixa_etaria LIKE 'Informada%' THEN 'Não informada'
+             ELSE 'Não'
+           END"
   - name: contratacao
     expr: de_contratacao_plano
   - name: segmentacao
     expr: de_segmentacao_plano
   - name: vinculo
     expr: tipo_vinculo
+  - name: cobertura
+    expr: cobertura_assist_plan
+  # Coletivo empresarial, coletivo por adesão e individual ou familiar somam ~99,97% dos
+  # ativos. Combinações e variantes "com/sem patrocínio" vão para Outros.
+  - name: contratacao_grupo
+    expr: "CASE de_contratacao_plano
+             WHEN 'Coletivo Empresarial'   THEN 'Coletivo empresarial'
+             WHEN 'Coletivo por Adesão'    THEN 'Coletivo por adesão'
+             WHEN 'Individual ou Familiar' THEN 'Individual ou familiar'
+             ELSE 'Outros'
+           END"
 
 measures:
   # ESTOQUE (semiaditivo): soma entre UFs, operadoras e perfis, NUNCA entre competências.
@@ -185,6 +227,17 @@ dimensions:
     expr: d_operadora.modalidade_operadora
   - name: contratacao
     expr: de_contratacao_plano
+  - name: cobertura
+    expr: cobertura_assist_plan
+  # Coletivo empresarial, coletivo por adesão e individual ou familiar somam ~99,97% dos
+  # ativos. Combinações e variantes "com/sem patrocínio" vão para Outros.
+  - name: contratacao_grupo
+    expr: "CASE de_contratacao_plano
+             WHEN 'Coletivo Empresarial'   THEN 'Coletivo empresarial'
+             WHEN 'Coletivo por Adesão'    THEN 'Coletivo por adesão'
+             WHEN 'Individual ou Familiar' THEN 'Individual ou familiar'
+             ELSE 'Outros'
+           END"
 
 measures:
   # ESTOQUE (semiaditivo): soma entre UFs, operadoras e perfis, NUNCA entre competências.
@@ -236,12 +289,38 @@ dimensions:
     expr: tp_sexo
   - name: faixa_etaria
     expr: de_faixa_etaria
+  # Ordem numérica das faixas da ANS ("Menos de 1 ano" = 0, "80 anos ou mais" = 80,
+  # "Informada Incorreta" = 999): a ordem alfabética põe "5 a 9" depois de "45 a 49".
+  - name: faixa_ordem
+    expr: "CASE
+             WHEN de_faixa_etaria LIKE 'Menos%' THEN 0
+             WHEN de_faixa_etaria RLIKE '^[0-9]' THEN CAST(regexp_extract(de_faixa_etaria, '^([0-9]+)', 1) AS INT)
+             ELSE 999
+           END"
+  - name: faixa_60_mais
+    expr: "CASE
+             WHEN de_faixa_etaria RLIKE '^[0-9]'
+                  AND CAST(regexp_extract(de_faixa_etaria, '^([0-9]+)', 1) AS INT) >= 60 THEN 'Sim'
+             WHEN de_faixa_etaria LIKE 'Informada%' THEN 'Não informada'
+             ELSE 'Não'
+           END"
   - name: contratacao
     expr: de_contratacao_plano
   - name: segmentacao
     expr: de_segmentacao_plano
   - name: vinculo
     expr: tipo_vinculo
+  - name: cobertura
+    expr: cobertura_assist_plan
+  # Coletivo empresarial, coletivo por adesão e individual ou familiar somam ~99,97% dos
+  # ativos. Combinações e variantes "com/sem patrocínio" vão para Outros.
+  - name: contratacao_grupo
+    expr: "CASE de_contratacao_plano
+             WHEN 'Coletivo Empresarial'   THEN 'Coletivo empresarial'
+             WHEN 'Coletivo por Adesão'    THEN 'Coletivo por adesão'
+             WHEN 'Individual ou Familiar' THEN 'Individual ou familiar'
+             ELSE 'Outros'
+           END"
 
 measures:
   # ESTOQUE (semiaditivo): soma entre UFs, operadoras e perfis, NUNCA entre competências.
