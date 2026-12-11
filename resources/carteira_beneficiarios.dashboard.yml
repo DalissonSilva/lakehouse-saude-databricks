@@ -1,0 +1,17 @@
+# Dashboard de negócio da carteira de beneficiários (4 páginas), sobre as metric views
+# de consumo_carteira. Datasets escritos sem catálogo: o mesmo arquivo lê saude_dev ou
+# saude_prd conforme o target (dataset_catalog).
+#
+# Ajuste visual: editar a cópia de dev no UI e trazer de volta com
+#   databricks bundle generate dashboard --resource carteira_beneficiarios --force
+# Não editar o .lvdash.json à mão, exceto pelos datasets.
+resources:
+  dashboards:
+    carteira_beneficiarios:
+      display_name: Carteira de beneficiários (ANS)
+      file_path: ../src/dashboards/carteira_beneficiarios.lvdash.json
+      warehouse_id: ${var.warehouse_id}
+      dataset_catalog: ${var.catalogo}
+      dataset_schema: consumo_carteira
+      # Quem abre usa a própria permissão no Unity Catalog, não a de quem publicou.
+      embed_credentials: false
