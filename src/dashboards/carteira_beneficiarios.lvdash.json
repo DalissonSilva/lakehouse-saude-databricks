@@ -1151,15 +1151,17 @@
       "layout": [
         {
           "position": {
-            "height": 1,
-            "width": 6,
+            "height": 2,
+            "width": 12,
             "x": 0,
             "y": 0
           },
           "widget": {
             "multilineTextboxSpec": {
               "lines": [
-                "## Visão geralBeneficiários de planos privados (ANS). Médico e odontológico não se somam: o filtro de cobertura escolhe a carteira."
+                "## Visão geral\n",
+                "\n",
+                "Beneficiários de planos privados (ANS). Médico e odontológico não se somam: o filtro de cobertura escolhe a carteira."
               ]
             },
             "name": "t_visao"
@@ -1168,9 +1170,9 @@
         {
           "position": {
             "height": 2,
-            "width": 2,
+            "width": 4,
             "x": 0,
-            "y": 1
+            "y": 2
           },
           "widget": {
             "name": "c_ativos",
@@ -1216,9 +1218,9 @@
         {
           "position": {
             "height": 2,
-            "width": 1,
-            "x": 2,
-            "y": 1
+            "width": 2,
+            "x": 4,
+            "y": 2
           },
           "widget": {
             "name": "c_var_mes",
@@ -1264,9 +1266,9 @@
         {
           "position": {
             "height": 2,
-            "width": 1,
-            "x": 3,
-            "y": 1
+            "width": 2,
+            "x": 6,
+            "y": 2
           },
           "widget": {
             "name": "c_var_12m",
@@ -1312,9 +1314,9 @@
         {
           "position": {
             "height": 2,
-            "width": 2,
-            "x": 4,
-            "y": 1
+            "width": 4,
+            "x": 8,
+            "y": 2
           },
           "widget": {
             "name": "c_operadoras",
@@ -1359,9 +1361,9 @@
         {
           "position": {
             "height": 5,
-            "width": 6,
+            "width": 12,
             "x": 0,
-            "y": 3
+            "y": 4
           },
           "widget": {
             "name": "l_ativos",
@@ -1429,9 +1431,9 @@
         {
           "position": {
             "height": 6,
-            "width": 2,
+            "width": 4,
             "x": 0,
-            "y": 8
+            "y": 9
           },
           "widget": {
             "name": "b_regiao",
@@ -1492,9 +1494,9 @@
         {
           "position": {
             "height": 6,
-            "width": 4,
-            "x": 2,
-            "y": 8
+            "width": 8,
+            "x": 4,
+            "y": 9
           },
           "widget": {
             "name": "b_uf",
@@ -1564,6 +1566,7 @@
           }
         }
       ],
+      "layoutVersion": "GRID_V1",
       "name": "visao_geral",
       "pageType": "PAGE_TYPE_CANVAS"
     },
@@ -1572,15 +1575,17 @@
       "layout": [
         {
           "position": {
-            "height": 1,
-            "width": 6,
+            "height": 2,
+            "width": 12,
             "x": 0,
             "y": 0
           },
           "widget": {
             "multilineTextboxSpec": {
               "lines": [
-                "## Mercado e operadorasParticipação sobre o total do recorte filtrado (competência, cobertura, região, UF). Hapvida e NotreDame Intermédica são o mesmo grupo econômico, com registros ANS separados."
+                "## Mercado e operadoras\n",
+                "\n",
+                "Participação sobre o total do recorte filtrado (competência, cobertura, região, UF). Hapvida e NotreDame Intermédica são o mesmo grupo econômico, com registros ANS separados."
               ]
             },
             "name": "t_mercado"
@@ -1589,9 +1594,9 @@
         {
           "position": {
             "height": 7,
-            "width": 6,
+            "width": 12,
             "x": 0,
-            "y": 1
+            "y": 2
           },
           "widget": {
             "name": "tb_ranking",
@@ -1687,9 +1692,9 @@
         {
           "position": {
             "height": 8,
-            "width": 3,
+            "width": 6,
             "x": 0,
-            "y": 8
+            "y": 9
           },
           "widget": {
             "name": "b_ader_canc",
@@ -1765,9 +1770,9 @@
         {
           "position": {
             "height": 8,
-            "width": 3,
-            "x": 3,
-            "y": 8
+            "width": 6,
+            "x": 6,
+            "y": 9
           },
           "widget": {
             "name": "b_contrat_op",
@@ -1839,9 +1844,9 @@
         {
           "position": {
             "height": 6,
-            "width": 3,
+            "width": 6,
             "x": 0,
-            "y": 16
+            "y": 17
           },
           "widget": {
             "name": "l_top5",
@@ -1913,9 +1918,9 @@
         {
           "position": {
             "height": 6,
-            "width": 3,
-            "x": 3,
-            "y": 16
+            "width": 6,
+            "x": 6,
+            "y": 17
           },
           "widget": {
             "name": "l_mov",
@@ -1996,9 +2001,9 @@
         {
           "position": {
             "height": 1,
-            "width": 6,
+            "width": 12,
             "x": 0,
-            "y": 22
+            "y": 23
           },
           "widget": {
             "multilineTextboxSpec": {
@@ -2010,6 +2015,7 @@
           }
         }
       ],
+      "layoutVersion": "GRID_V1",
       "name": "mercado",
       "pageType": "PAGE_TYPE_CANVAS"
     },
@@ -2018,15 +2024,17 @@
       "layout": [
         {
           "position": {
-            "height": 1,
-            "width": 6,
+            "height": 2,
+            "width": 12,
             "x": 0,
             "y": 0
           },
           "widget": {
             "multilineTextboxSpec": {
               "lines": [
-                "## ConcentraçãoHHI: abaixo de 1500 pouco concentrado, 1500 a 2500 moderado, acima de 2500 alto. UF XX (não identificada) fica fora. Sem UF escolhida, as linhas mostram o Brasil."
+                "## Concentração\n",
+                "\n",
+                "HHI: abaixo de 1500 pouco concentrado, 1500 a 2500 moderado, acima de 2500 alto. UF XX (não identificada) fica fora. Sem UF escolhida, as linhas mostram o Brasil."
               ]
             },
             "name": "t_conc"
@@ -2035,9 +2043,9 @@
         {
           "position": {
             "height": 9,
-            "width": 3,
+            "width": 6,
             "x": 0,
-            "y": 1
+            "y": 2
           },
           "widget": {
             "name": "tb_conc",
@@ -2125,9 +2133,9 @@
         {
           "position": {
             "height": 9,
-            "width": 3,
-            "x": 3,
-            "y": 1
+            "width": 6,
+            "x": 6,
+            "y": 2
           },
           "widget": {
             "name": "b_hhi",
@@ -2199,9 +2207,9 @@
         {
           "position": {
             "height": 6,
-            "width": 3,
+            "width": 6,
             "x": 0,
-            "y": 10
+            "y": 11
           },
           "widget": {
             "name": "l_hhi",
@@ -2262,9 +2270,9 @@
         {
           "position": {
             "height": 6,
-            "width": 3,
-            "x": 3,
-            "y": 10
+            "width": 6,
+            "x": 6,
+            "y": 11
           },
           "widget": {
             "name": "l_top10",
@@ -2323,6 +2331,7 @@
           }
         }
       ],
+      "layoutVersion": "GRID_V1",
       "name": "concentracao",
       "pageType": "PAGE_TYPE_CANVAS"
     },
@@ -2331,7 +2340,7 @@
       "layout": [
         {
           "position": {
-            "height": 1,
+            "height": 2,
             "width": 12,
             "x": 0,
             "y": 0
@@ -2339,7 +2348,9 @@
           "widget": {
             "multilineTextboxSpec": {
               "lines": [
-                "## PerfilComposição da carteira por idade, sexo, contratação, segmentação e vínculo."
+                "## Perfil\n",
+                "\n",
+                "Composição da carteira por idade, sexo, contratação, segmentação e vínculo."
               ]
             },
             "name": "t_perfil"
@@ -2350,7 +2361,7 @@
             "height": 2,
             "width": 4,
             "x": 0,
-            "y": 1
+            "y": 2
           },
           "widget": {
             "name": "c_p_ativos",
@@ -2398,7 +2409,7 @@
             "height": 2,
             "width": 4,
             "x": 4,
-            "y": 1
+            "y": 2
           },
           "widget": {
             "name": "c_60",
@@ -2446,7 +2457,7 @@
             "height": 2,
             "width": 4,
             "x": 8,
-            "y": 1
+            "y": 2
           },
           "widget": {
             "name": "c_fem",
@@ -2494,7 +2505,7 @@
             "height": 11,
             "width": 6,
             "x": 0,
-            "y": 3
+            "y": 4
           },
           "widget": {
             "name": "b_piramide",
@@ -2568,7 +2579,7 @@
             "height": 4,
             "width": 6,
             "x": 6,
-            "y": 3
+            "y": 4
           },
           "widget": {
             "name": "b_dist_contratacao",
@@ -2631,7 +2642,7 @@
             "height": 4,
             "width": 6,
             "x": 6,
-            "y": 7
+            "y": 8
           },
           "widget": {
             "name": "b_dist_segmentacao",
@@ -2694,7 +2705,7 @@
             "height": 3,
             "width": 6,
             "x": 6,
-            "y": 11
+            "y": 12
           },
           "widget": {
             "name": "b_dist_vinculo",
