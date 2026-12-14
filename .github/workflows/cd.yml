@@ -31,7 +31,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - uses: databricks/setup-cli@main
+      - uses: databricks/setup-cli@v1.31.0   # mesma versão da CLI local (ver README, Como rodar)
 
       - name: Bundle válido em prd
         run: databricks bundle validate -t prd

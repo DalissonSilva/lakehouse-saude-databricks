@@ -164,7 +164,7 @@ Os datasets não têm catálogo no nome. `dataset_catalog: ${var.catalogo}` faz 
 
 Pré-requisitos:
 - workspace Databricks (o Free Edition basta);
-- Databricks CLI com perfil configurado;
+- Databricks CLI **v1.31.0** com perfil configurado, a mesma versão fixada no CI e no CD. Versões diferentes gravam o estado do bundle em formatos diferentes: uma CLI mais antiga que a do CD falha com `state version ... is newer than supported`. Para trocar de versão, mude o `setup-cli@vX` nos workflows e atualize a CLI local no mesmo PR;
 - repositório no GitHub com Actions.
 
 1. **Unity Catalog:** rode `infra/bootstrap.sql` para criar os catálogos, esquemas e volumes dos dois ambientes. É idempotente.
