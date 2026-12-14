@@ -1,0 +1,15 @@
+# Donos das regras de negócio e do painel. Todo PR que toca estes caminhos pede a
+# aprovação do owner (com "Require review from Code Owners" na branch protection).
+# No corporativo, o owner é o time da área: @org/time-carteira no lugar do usuário.
+
+# Regra de negócio: metric views (medidas e dimensões) e fatos da gold
+/consumo/                                         @DalissonSilva
+/src/pipeline/gold/                               @DalissonSilva
+
+# Painel de negócio
+/src/dashboards/                                  @DalissonSilva
+/resources/carteira_beneficiarios.dashboard.yml   @DalissonSilva
+
+# Pipelines de deploy: mudam o que chega em prd
+/.github/                                         @DalissonSilva
+/databricks.yml                                   @DalissonSilva
