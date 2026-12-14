@@ -10,6 +10,9 @@
 --      Quantidades são BIGINT: inteiras e exatas (nada de ponto flutuante).
 --   5. Sem current_timestamp() na seleção: manteria a MV fora do refresh incremental.
 --
+-- Comentários de coluna: dicionário da ANS (docs/dicionario_ans_pda024.md, versão de
+-- 25/06/2024). Os tipos da lista de colunas têm de bater com a consulta abaixo.
+--
 -- Chave natural, 12 colunas (validada em 09/12/2026 em prd: 202105 a 202610,
 -- 66 competências, 28 UFs, 0 duplicatas):
 --   competencia, cd_operadora, cd_municipio, tp_sexo, de_faixa_etaria,
@@ -29,6 +32,33 @@
 -- cobertura_assist_plan é atributo, não chave.
 
 CREATE OR REFRESH MATERIALIZED VIEW silver_ans.icb_beneficiarios (
+  competencia               DATE      COMMENT 'Competência dos dados (ID_CMPT_MOVEL, AAAA-MM na origem), como primeiro dia do mês.',
+  cd_operadora              STRING    COMMENT 'Código de registro da operadora de plano de saúde na ANS (Registro ANS).',
+  cd_municipio              STRING    COMMENT 'Código IBGE do município de residência do beneficiário, sem o dígito verificador, informado pela operadora ao SIB/ANS.',
+  tp_sexo                   STRING    COMMENT 'Sexo do beneficiário informado pela operadora ao SIB/ANS. M = Masculino, F = Feminino.',
+  de_faixa_etaria           STRING    COMMENT 'Faixa etária do beneficiário.',
+  de_faixa_etaria_reaj      STRING    COMMENT 'Faixa etária do beneficiário usada no reajuste do plano, definida pela Lei 9.656 (contratos a partir de 02/01/1999).',
+  cd_plano                  STRING    COMMENT 'Código do plano registrado ou cadastrado na ANS ao qual o beneficiário está vinculado. -1 = plano não identificado.',
+  tp_vigencia_plano         STRING    COMMENT 'Início da vigência do plano para comercialização. A = anterior à Lei 9.656/1998, P = posterior à lei ou adaptado.',
+  tipo_vinculo              STRING    COMMENT 'Tipo de vínculo do beneficiário: Titular, Dependente ou Não informado.',
+  de_contratacao_plano      STRING    COMMENT 'Tipo de contratação do plano: individual ou familiar, coletivo empresarial, coletivo por adesão ou combinações desses.',
+  de_abrg_geografica_plano  STRING    COMMENT 'Abrangência geográfica do plano: nacional, grupo de estados, estadual, grupo de municípios, municipal ou outras.',
+  nm_razao_social           STRING    COMMENT 'Razão social da operadora.',
+  nr_cnpj                   STRING    COMMENT 'CNPJ da operadora, 14 dígitos com zero à esquerda (texto, não número).',
+  modalidade_operadora      STRING    COMMENT 'Modalidade da operadora pelo estatuto jurídico: administradora, cooperativa médica, cooperativa odontológica, autogestão, medicina de grupo, odontologia de grupo, filantropia, seguradora especializada em saúde, seguradora, administradora de benefícios.',
+  sg_uf                     STRING    COMMENT 'Sigla da UF de residência do beneficiário. EX = exterior, XX = não identificado.',
+  nm_municipio              STRING    COMMENT 'Nome do município de residência do beneficiário.',
+  de_segmentacao_plano      STRING    COMMENT 'Segmentação assistencial do plano: ambulatorial, hospitalar com ou sem obstetrícia, odontológico, referência e combinações.',
+  cobertura_assist_plan     STRING    COMMENT 'Cobertura do plano: Médico-hospitalar (com ou sem cobertura odontológica) ou Exclusivamente odontológica. As duas carteiras não se somam.',
+  qt_beneficiario_ativo     BIGINT    COMMENT 'Quantidade de beneficiários ativos na competência (estoque de vínculos, não pessoas distintas). Não somar entre competências.',
+  qt_beneficiario_aderido   BIGINT    COMMENT 'Quantidade de beneficiários aderidos na competência (fluxo do mês).',
+  qt_beneficiario_cancelado BIGINT    COMMENT 'Quantidade de beneficiários cancelados na competência (fluxo do mês).',
+  dt_carga                  DATE      COMMENT 'Data de carga da tabela na ANS (DT_CARGA, data e hora na origem).',
+  dl_competencia            STRING    COMMENT 'Metadado de carga: competência AAAAMM lida do caminho do arquivo na landing.',
+  dl_uf                     STRING    COMMENT 'Metadado de carga: UF lida do caminho do arquivo na landing.',
+  dl_versao                 INT       COMMENT 'Metadado de carga: versão do arquivo na landing. A silver usa a maior versão de cada competência e UF.',
+  dl_arquivo                STRING    COMMENT 'Metadado de carga: caminho completo do arquivo de origem na landing.',
+  dl_carregado_em           TIMESTAMP COMMENT 'Metadado de carga: momento em que a linha entrou na bronze.',
   -- Sem competência não há como posicionar a linha: interrompe a atualização
   CONSTRAINT competencia_valida       EXPECT (competencia IS NOT NULL) ON VIOLATION FAIL UPDATE,
   -- Arquivo e caminho precisam concordar sobre a competência
