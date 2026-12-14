@@ -6,7 +6,7 @@ O objetivo é mostrar, num projeto público e reproduzível, as mesmas práticas
 
 O Free Edition impõe restrições: um workspace, um pipeline ativo, só serverless e autenticação por token pessoal. Por isso, cada seção traz um bloco **No ambiente corporativo**, que diz o que foi feito aqui, por que foi feito assim e como ficaria numa plataforma de produção.
 
-![Fluxo completo](docs/img/fluxo_completo.png)
+![Dashboard Carteira de beneficiários (ANS), página Visão geral](docs/img/dashboard_visao_geral.png)
 
 ## Sumário
 
@@ -49,6 +49,18 @@ O dashboard responde a quatro perguntas sobre o mercado de planos de saúde:
 3. **Concentração:** o mercado de cada UF está concentrado em poucas operadoras (HHI, fatia das 10 maiores)?
 4. **Perfil:** qual a composição por faixa etária, sexo, tipo de contratação, segmentação e vínculo?
 
+**Mercado e operadoras:** ranking, participação, aderidos e cancelados e tipo de contratação das 20 maiores.
+
+![Página Mercado e operadoras](docs/img/dashboard_mercado.png)
+
+**Concentração:** HHI e fatia das 10 maiores por UF e no tempo.
+
+![Página Concentração](docs/img/dashboard_concentracao.png)
+
+**Perfil:** pirâmide etária, contratação, segmentação e vínculo.
+
+![Página Perfil](docs/img/dashboard_perfil.png)
+
 ## Arquitetura
 
 | Etapa | Onde roda | O que faz |
@@ -60,6 +72,8 @@ O dashboard responde a quatro perguntas sobre o mercado de planos de saúde:
 | Silver | Pipeline (materialized view) | versão vigente por competência/UF, tipagem, limpeza, expectations, chave natural de 12 colunas |
 | Gold | Pipeline (materialized views) | dimensões, fato no grão da ANS e fatos agregados para consumo |
 | Consumo | Metric views + dashboard AI/BI | `mercado` e `perfil` definem medidas e dimensões uma vez só. O dashboard de 4 páginas lê delas |
+
+![Fluxo completo](docs/img/fluxo_completo.png)
 
 Fluxo mensal: a ANS publica entre os dias 3 e 12. A ingestão agendada roda nesses dias às 9h (Brasília), carrega o que é novo e verifica republicações por HEAD request contra o manifesto. Depois o pipeline é disparado, e só o que mudou é reprocessado.
 
@@ -85,6 +99,8 @@ Um catálogo por ambiente (`saude_dev`, `saude_prd`), criado pelo `infra/bootstr
 | `consumo_carteira` | metric views `mercado` e `perfil` | camada semântica sobre os fatos agregados |
 | `stage` | `execucoes_eventos`, `execucoes`, event log do pipeline | operação |
 
+![Grafo do pipeline em prd: Auto Loader, bronze, silver e gold](docs/img/pipeline_dag.png)
+
 A chave natural da silver tem 12 colunas: `competencia`, `cd_operadora`, `cd_municipio`, `tp_sexo`, `de_faixa_etaria`, `de_faixa_etaria_reaj`, `cd_plano`, `tp_vigencia_plano`, `tipo_vinculo`, `de_contratacao_plano`, `de_abrg_geografica_plano` e `de_segmentacao_plano`. Ela foi validada no histórico completo (66 competências, 28 UFs, zero duplicatas). Retirar qualquer coluna gera duplicata. O motivo de cada uma está documentado no próprio SQL.
 
 > **No ambiente corporativo**
@@ -104,6 +120,8 @@ A chave natural da silver tem 12 colunas: `competencia`, `cd_operadora`, `cd_mun
 - quantidades não negativas;
 - detector de texto com encoding errado.
 
+![Expectations da silver em prd: 9 regras, 0% de falha](docs/img/expectations_silver.png)
+
 **Regra de versão vigente:** a silver usa só a maior `dl_versao` de cada competência/UF. Uma republicação da ANS entra como nova versão na landing e na bronze, e a silver passa a refletir a versão nova sem full refresh. As versões antigas ficam na bronze para auditoria.
 
 **Reconciliação** (`verificacao_competencias.sql`, com o catálogo como variável): por competência, compara as linhas do manifesto, da bronze (versão vigente), da silver e da gold detalhada com as linhas de origem somadas nos fatos agregados. Tudo precisa bater (`confere = true`). Também verifica a unicidade da chave de 12 colunas. A regra é não ajustar nenhuma regra para fazer número bater: diferença se investiga.
@@ -122,6 +140,12 @@ Os ativos de prd estão publicados no **Descobrir** do Databricks, no domínio *
 - **Domínio só com prd:** dev e o schema de controle `stage` ficam fora, para que quem chega pelo Descobrir encontre só a fonte oficial.
 - **Certificação:** as metric views e os fatos e dimensões que as alimentam. Dimensões transitórias e o fato legado ficam sem selo e levam a tag `transitorio = sim`.
 - **Dono da regra:** CODEOWNERS nas pastas de consumo, gold e dashboard, mais os contatos do domínio. Toda mudança de indicador passa pelo owner.
+
+![Domínio Saúde suplementar no Descobrir, com painel, metric views e tabelas certificadas](docs/img/dominio_descobrir.png)
+
+A linhagem do Unity Catalog liga cada indicador à origem: bronze → silver → gold → metric view.
+
+![Linhagem de consumo_carteira.mercado](docs/img/linhagem.png)
 
 Essa configuração fica fora do bundle. O registro e a receita para refazer estão em [docs/governanca.md](docs/governanca.md).
 
@@ -149,6 +173,8 @@ Um target `hml` está declarado no bundle e não é implantado. No Free, ele dup
 - `cd.yml`: em push na `main` que altere `databricks.yml`, `resources/**` ou `src/**`, valida e implanta em prd, com concorrência serializada.
 - `ingestao-ans.yml`: agendada nos dias 3 a 12. Ambiente e UFs vêm de variáveis do repositório, e só a `main` grava em prd.
 
+![Execuções de CI e CD no GitHub Actions](docs/img/ci_cd.png)
+
 **Segredos:** host e token ficam nos *environments* `dev` e `prd` do GitHub. O repositório não guarda id de workspace, de warehouse nem e-mail. O caminho de prd usa interpolação do usuário, e o warehouse do dashboard é resolvido por `lookup` do nome.
 
 > **No ambiente corporativo**
@@ -166,6 +192,8 @@ Um target `hml` está declarado no bundle e não é implantado. No Free, ele dup
 |---|---|---|---|
 | `mercado` | `f_mercado_operadora_uf` + `d_operadora` | competência, ano, UF, região, operadora, modalidade, contratação, grupo de contratação, cobertura | ativos, aderidos, cancelados, saldo, operadoras com beneficiário |
 | `perfil` | `f_perfil_uf` | competência, ano, UF, região, sexo, faixa etária (com ordem numérica e indicador 60+), contratação, grupo de contratação, segmentação, vínculo, cobertura | ativos, aderidos, cancelados, saldo |
+
+![Metric view mercado no Catalog Explorer: medidas com nome de exibição e comentário, certificada](docs/img/metric_view_mercado.png)
 
 Regras de uso:
 - `beneficiarios_ativos` é **estoque**: soma entre UFs e operadoras, nunca entre competências.
@@ -216,7 +244,7 @@ Para rodar os scripts manuais (verificação e metric views) a partir da `main`,
 ```
 .github/workflows/   ci.yml · cd.yml · ingestao-ans.yml
 consumo/             metric views (aplicadas fora do bundle)
-docs/                governança, dicionário da ANS e diagramas (img/)
+docs/                governança, dicionário da ANS, diagramas e prints (img/)
 extracao/            extrator da ANS e controle de execuções
 infra/               bootstrap do Unity Catalog
 resources/           pipeline e dashboard (bundle)
