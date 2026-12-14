@@ -10,6 +10,7 @@ O Free Edition impõe restrições: um workspace, um pipeline ativo, só serverl
 
 ## Sumário
 
+- [O problema](#o-problema)
 - [Perguntas de negócio](#perguntas-de-negócio)
 - [Arquitetura](#arquitetura)
 - [Camadas e objetos](#camadas-e-objetos)
@@ -20,6 +21,23 @@ O Free Edition impõe restrições: um workspace, um pipeline ativo, só serverl
 - [Estrutura do repositório](#estrutura-do-repositório)
 - [Decisões de arquitetura](#decisões-de-arquitetura)
 - [Números](#números)
+- [Evolução do projeto](#evolução-do-projeto)
+
+## O problema
+
+Em operadoras e em qualquer organização grande, o mesmo indicador costuma ser calculado de jeitos diferentes por áreas diferentes: cada uma com sua planilha, seu filtro e seu critério. "Quantos beneficiários temos?" chega com três respostas, e a reunião vira discussão sobre qual número está certo.
+
+Nos dados da ANS isso aparece em erros concretos, que este projeto trata na própria estrutura:
+
+- **Estoque somado no tempo:** beneficiário ativo é a foto do mês. Somar competências conta a mesma pessoa várias vezes. As medidas de ativos dizem isso no próprio comentário e o dashboard sempre filtra uma competência.
+- **Carteiras que não se somam:** o consolidado mistura planos médico-hospitalares e exclusivamente odontológicos. Somar os dois conta o mesmo beneficiário duas vezes e mistura mercados diferentes. A cobertura faz parte do grão dos fatos e é filtro obrigatório no consumo.
+- **Republicação da origem:** a ANS republica arquivos já publicados. Sem controle de versão, o mesmo mês muda de valor sem explicação. A landing guarda todas as versões e a silver usa a vigente.
+
+A resposta é **uma regra, um dono**: cada indicador é definido uma vez, numa metric view versionada no repositório, com nome, descrição e formato. Dashboard, Genie e SQL consomem a mesma definição. A regra tem dono: o owner do objeto no Unity Catalog é quem pode alterá-la, e o `CODEOWNERS` exige a aprovação dele em todo PR que toca consumo, gold ou painel. As áreas consomem, não redefinem.
+
+> **No ambiente corporativo**
+> - O dono da regra é o grupo da área de negócio (grupo do AD), não uma pessoa, e a aprovação do CODEOWNERS é obrigatória na branch protection.
+> - A mesma camada semântica alimenta os painéis de todas as áreas: divergência de número vira PR na regra, não planilha paralela.
 
 ## Perguntas de negócio
 
@@ -232,3 +250,18 @@ Medidos em prd em dezembro de 2026, competência 202610.
 > **No ambiente corporativo**
 > - **Custo como requisito:** consumo de DBUs por pipeline, warehouse e job (tabelas de sistema de billing), somado ao custo de instâncias, quando o compute é clássico, e ao de armazenamento na nuvem. Os recursos teriam tags de centro de custo e orçamento com alerta.
 > - **No Free não há cobrança.** Os tempos acima servem de base para estimar o custo equivalente.
+
+## Evolução do projeto
+
+Este é o segundo projeto com os mesmos dados. O primeiro, [datalake-dashboard-ans](https://github.com/DalissonSilva/datalake-dashboard-ans), foi feito oito meses antes, com OCI, Snowflake e Streamlit, só para Alagoas. A comparação mostra o que mudou na forma de pensar a plataforma:
+
+| Tema | Primeira versão | Esta versão |
+|---|---|---|
+| Escopo | Alagoas, desde 04/2019 | 27 UFs mais XX, desde 05/2021 |
+| Código | Só o app no repositório; extração e transformação fora dele | Ingestão, pipeline, consumo, dashboard e CI/CD versionados |
+| Entrega | Sem CI/CD, um único ambiente | PR, CI e CD, com dev e prd separados |
+| Republicação da ANS | Não tratada: o mesmo mês mudava de valor | Versões na landing, versão vigente na silver |
+| Estoque | Somado entre meses em alguns totais | Semiaditivo, documentado na medida |
+| Médico e odonto | Somados | Cobertura no grão, nunca somada |
+| Regra dos indicadores | No código de cada gráfico | Metric view única, com dono e revisão obrigatória |
+| Governança | Histórico de cargas simulado | Controle real de execuções e event log do pipeline |
