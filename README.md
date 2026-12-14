@@ -15,6 +15,7 @@ O Free Edition impõe restrições: um workspace, um pipeline ativo, só serverl
 - [Arquitetura](#arquitetura)
 - [Camadas e objetos](#camadas-e-objetos)
 - [Qualidade e reconciliação](#qualidade-e-reconciliação)
+- [Governança e catálogo](#governança-e-catálogo)
 - [Ambientes e entrega (CI/CD)](#ambientes-e-entrega-cicd)
 - [Consumo](#consumo)
 - [Como rodar](#como-rodar)
@@ -113,6 +114,17 @@ A chave natural da silver tem 12 colunas: `competencia`, `cd_operadora`, `cd_mun
 > - **Alertas:** as métricas das expectations e o resultado da reconciliação, que ficam no event log e no esquema `stage`, alimentariam alertas automáticos (SQL alerts ou monitoramento da empresa), em vez de conferência manual.
 > - **Testes no CI:** testes unitários das transformações e verificação de contrato de esquema antes do merge.
 
+## Governança e catálogo
+
+Os ativos de prd estão publicados no **Descobrir** do Databricks, no domínio **Saúde suplementar**, com contato técnico e de negócio.
+
+- **Governed tags nos schemas:** `camada` (landing a consumo, e controle), `sensibilidade` e `dominio`. As tabelas herdam a tag do schema.
+- **Domínio só com prd:** dev e o schema de controle `stage` ficam fora, para que quem chega pelo Descobrir encontre só a fonte oficial.
+- **Certificação:** as metric views e os fatos e dimensões que as alimentam. Dimensões transitórias e o fato legado ficam sem selo e levam a tag `transitorio = sim`.
+- **Dono da regra:** CODEOWNERS nas pastas de consumo, gold e dashboard, mais os contatos do domínio. Toda mudança de indicador passa pelo owner.
+
+Essa configuração fica fora do bundle. O registro e a receita para refazer estão em [docs/governanca.md](docs/governanca.md).
+
 ## Ambientes e entrega (CI/CD)
 
 | | dev | prd |
@@ -204,7 +216,7 @@ Para rodar os scripts manuais (verificação e metric views) a partir da `main`,
 ```
 .github/workflows/   ci.yml · cd.yml · ingestao-ans.yml
 consumo/             metric views (aplicadas fora do bundle)
-docs/img/            diagramas
+docs/                governança, dicionário da ANS e diagramas (img/)
 extracao/            extrator da ANS e controle de execuções
 infra/               bootstrap do Unity Catalog
 resources/           pipeline e dashboard (bundle)
