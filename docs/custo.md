@@ -30,6 +30,8 @@ Uma plataforma Databricks tem duas faturas possíveis: a da **Databricks** e a d
 
 ## 2. Custo realizado (20/11 a 14/12/2026)
 
+![Custo por execução do pipeline em dev e prd](img/custo_pipeline.png)
+
 | Produto | US$ | % | US$/DBU |
 |---|---|---|---|
 | SQL (warehouse do dashboard e consultas) | 40,54 | 65% | 0,70 |
@@ -45,6 +47,8 @@ Uma plataforma Databricks tem duas faturas possíveis: a da **Databricks** e a d
 - **Sem dado novo, nada é recalculado.** No event log, as materialized views escolhem `NO_OP` quando a origem não mudou. O recálculo completo só aconteceu na carga do histórico (o planejador rejeitou o incremental por tamanho da mudança), na primeira computação de um fato e quando o SQL de uma tabela mudou.
 
 ## 3. Armazenamento
+
+![GB médio armazenado e custo do default storage x S3 Standard](img/custo_armazenamento.png)
 
 1 DSU de espaço equivale a 1 GB-mês. As operações são cobradas à parte: 0,2174 DSU por mil operações de tier 1 (PUT, COPY, POST, LIST) e 0,0174 DSU por mil de tier 2 (GET e demais).
 
@@ -62,6 +66,8 @@ Uma plataforma Databricks tem duas faturas possíveis: a da **Databricks** e a d
 - **Os números são do workspace inteiro**, incluindo outros experimentos. Para isolar o projeto, use o `DESCRIBE DETAIL` por tabela (`sizeInBytes`).
 
 ## 4. Projeção mensal de prd em regime
+
+![Projeção mensal e parâmetros](img/custo_cenarios.png)
 
 A view `projecao_mensal` calcula a projeção a partir do uso real e da tabela `parametros`.
 
