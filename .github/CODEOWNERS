@@ -6,6 +6,9 @@
 /consumo/                                         @DalissonSilva
 /src/pipeline/gold/                               @DalissonSilva
 
+# Regras de qualidade: chave natural e reconciliação entre camadas
+/src/pipeline/qualidade/                          @DalissonSilva
+
 # Painel de negócio
 /src/dashboards/                                  @DalissonSilva
 /resources/carteira_beneficiarios.dashboard.yml   @DalissonSilva

@@ -1,3 +1,8 @@
+-- INVESTIGAÇÃO MANUAL. A regra oficial roda no pipeline desde 15/12/2026, como
+-- expectations com FAIL: stage.qualidade_reconciliacao_icb e stage.qualidade_chave_icb
+-- (src/pipeline/qualidade/). Use este arquivo quando uma delas falhar: ele lê o
+-- manifesto direto da landing e lista operadoras e planos de uma duplicata.
+--
 -- Conferência origem x destino, por competência, todas as UFs carregadas.
 -- Em cada linha, todas as colunas de contagem devem ser IGUAIS e "confere" = true.
 -- Se alguma não bater, não ajustar regra: investigar a diferença.

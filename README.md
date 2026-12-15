@@ -98,7 +98,8 @@ Um catálogo por ambiente (`saude_dev`, `saude_prd`), criado pelo `infra/bootstr
 | `gold_carteira` | `f_perfil_uf` | competência × UF × sexo × faixa etária × contratação × segmentação × vínculo × cobertura |
 | `gold_carteira` | `f_carteira_operadora_uf` | competência × operadora × UF |
 | `consumo_carteira` | metric views `mercado` e `perfil` | camada semântica sobre os fatos agregados |
-| `stage` | `execucoes_eventos`, `execucoes`, event log do pipeline | operação |
+| `stage` | `execucoes_eventos`, `execucoes`, `icb_manifestos`, event log do pipeline | operação |
+| `stage` | `qualidade_chave_icb`, `qualidade_reconciliacao_icb` | competência (verificações de qualidade) |
 
 ![Grafo do pipeline em prd: Auto Loader, bronze, silver e gold](docs/img/pipeline_dag.png)
 
@@ -125,7 +126,12 @@ A chave natural da silver tem 12 colunas: `competencia`, `cd_operadora`, `cd_mun
 
 **Regra de versão vigente:** a silver usa só a maior `dl_versao` de cada competência/UF. Uma republicação da ANS entra como nova versão na landing e na bronze, e a silver passa a refletir a versão nova sem full refresh. As versões antigas ficam na bronze para auditoria.
 
-**Reconciliação** (`verificacao_competencias.sql`, com o catálogo como variável): por competência, compara as linhas do manifesto, da bronze (versão vigente), da silver e da gold detalhada com as linhas de origem somadas nos fatos agregados. Tudo precisa bater (`confere = true`). Também verifica a unicidade da chave de 12 colunas. A regra é não ajustar nenhuma regra para fazer número bater: diferença se investiga.
+**Chave e reconciliação dentro do pipeline**, como expectations com ação `FAIL` (o update falha):
+- `stage.qualidade_chave_icb`: por competência, linhas da silver e combinações distintas da chave de 12 colunas. Regra `chave_natural_unica`: precisam ser iguais.
+- `stage.qualidade_reconciliacao_icb`: por competência, linhas do manifesto da extração, da bronze (nas versões dos manifestos vigentes), da silver, da gold detalhada e as linhas de origem somadas em cada fato agregado. Uma regra por par de camadas (`manifesto_bate_bronze`, `bronze_bate_silver`, `silver_bate_gold_*`), para o event log apontar onde a contagem quebrou.
+- A contagem do manifesto entra no pipeline por `stage.icb_manifestos` (Auto Loader sobre os `manifesto.json`), não por `read_files`: assim a reconciliação fica em `NO_OP` quando nada mudou.
+
+A falha para o update e aparece no event log. Ela não desfaz as tabelas já atualizadas no mesmo update: é um controle que avisa, não uma barreira na frente da gold. A regra é não ajustar nenhuma regra para fazer número bater: diferença se investiga. O `verificacao_competencias.sql` continua como consulta de investigação: lista operadoras e planos de uma duplicata e lê o manifesto direto da landing.
 
 **Metric views:** o script de criação termina com uma conferência das medidas contra a silver, que precisa retornar zero linhas.
 
@@ -230,7 +236,7 @@ Pré-requisitos:
 2. **Segredos:** crie os environments `dev` e `prd` no GitHub, cada um com `DATABRICKS_HOST` e `DATABRICKS_TOKEN`.
 3. **Primeira carga em dev:** em Actions → ingestao-ans → Run workflow, escolha o ambiente `dev`, as UFs e as competências.
 4. **Pipeline em dev:** `databricks bundle deploy -t dev` e `databricks bundle run -t dev lakehouse_saude`.
-5. **Conferência:** rode `verificacao_competencias.sql` com `saude_dev`. Todas as linhas devem dar `confere = true`.
+5. **Conferência:** o próprio pipeline verifica chave e reconciliação e falha se algo não bater. Para ver os números, consulte `saude_dev.stage.qualidade_reconciliacao_icb` e `saude_dev.stage.qualidade_chave_icb`.
 6. **Metric views:** rode a seção dev de `consumo/metric_views_carteira.sql` e a conferência do fim do arquivo.
 7. **Produção:** faça o merge na `main`. O CD implanta o bundle em prd. Para a ingestão agendada em prd, crie as variáveis `AMBIENTE_AGENDADO=prd` e `UFS_AGENDADAS`.
 
@@ -250,10 +256,10 @@ docs/                governança, custo, dicionário da ANS, diagramas e prints 
 extracao/            extrator da ANS e controle de execuções
 infra/               bootstrap do Unity Catalog
 resources/           pipeline e dashboards (bundle)
-src/pipeline/        bronze · silver · gold · controle
+src/pipeline/        bronze · silver · gold · controle · qualidade
 src/dashboards/      dashboards AI/BI: carteira e custo (.lvdash.json)
 databricks.yml       bundle, variáveis e targets dev, hml, prd
-verificacao_competencias.sql   reconciliação entre camadas
+verificacao_competencias.sql   investigação manual de reconciliação e chave
 ```
 
 ## Decisões de arquitetura
@@ -264,7 +270,7 @@ verificacao_competencias.sql   reconciliação entre camadas
 | Landing imutável e versionada | republicação vira `versao=N+1`: auditoria completa e reprocessamento sem perda | mesma regra, sobre *external volume* no bucket da empresa |
 | Bronze em append, silver com versão vigente | a troca de versão acontece por regra, sem full refresh e sem apagar histórico | igual |
 | Silver sem regra de negócio | espelho tratado da origem, no mesmo grão. Regras e agregações ficam na gold | igual |
-| Chave natural validada no histórico completo | a 12ª coluna (`de_segmentacao_plano`) só apareceu testando todas as competências | igual, com o teste de unicidade virando alerta automático |
+| Chave natural validada no histórico completo | a 12ª coluna (`de_segmentacao_plano`) só apareceu testando todas as competências | igual. Aqui o teste já é expectation com `FAIL`; no corporativo, a falha dispararia alerta |
 | Fatos agregados para consumo | o grão da ANS tem cerca de 16 milhões de linhas por mês. O dashboard lê dezenas de milhares | igual. É também a principal alavanca de custo de consulta |
 | Cobertura no grão dos fatos | médico-hospitalar e odontológico são mercados diferentes e não se somam | igual |
 | Metric views como camada semântica | medidas definidas uma vez. Variação, participação e HHI ficam no dashboard porque dependem do recorte | igual, servindo também o Genie e outras ferramentas de BI |
