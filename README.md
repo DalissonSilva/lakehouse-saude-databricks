@@ -294,6 +294,8 @@ Medidos em prd em dezembro de 2026, competência 202610.
 
 Custo tratado como requisito: as views do schema `custo_plataforma` ([custo/custo_plataforma.sql](custo/custo_plataforma.sql)) leem `system.billing.usage` e `system.billing.list_prices` e calculam o custo a **preço de lista, em USD**. No Free nada é cobrado; o número responde "quanto custaria". O dashboard **Custo da plataforma**, versionado no bundle, mostra visão geral, custo por execução do pipeline, armazenamento e projeção.
 
+![Dashboard Custo da plataforma, página Visão geral](docs/img/custo_visao_geral.png)
+
 | Recorte | Valor |
 |---|---|
 | Computação do workspace, 20/11 a 14/12/2026 | US$ 62,50 (65% SQL warehouse, 22% pipelines) |
@@ -303,6 +305,8 @@ Custo tratado como requisito: as views do schema `custo_plataforma` ([custo/cust
 | Projeção mensal de prd em regime | pipeline cerca de US$ 1,50 · armazenamento US$ 4 a 6 · warehouse US$ 30 a 60, conforme o uso |
 
 Os tipos de custo (DBU, armazenamento, operações, rede, serviços gerenciados), a diferença entre pagar só à Databricks no serverless e pagar Databricks + AWS (EC2 e S3) no clássico e os cenários de projeção estão em [docs/custo.md](docs/custo.md).
+
+![Projeção mensal de prd: Databricks serverless x AWS com cluster clássico e S3](docs/img/custo_cenarios.png)
 
 > **No ambiente corporativo**
 > - **Duas faturas:** com compute clássico, o `system.billing` (DBU) se junta ao Cost and Usage Report da AWS (EC2, EBS, S3, NAT) pelas mesmas tags de centro de custo, domínio e ambiente.
