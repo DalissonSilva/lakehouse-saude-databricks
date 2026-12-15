@@ -28,3 +28,9 @@ resources:
             path: ../src/pipeline/controle/execucoes_eventos.py
         - file:
             path: ../src/pipeline/controle/execucoes.sql
+        - file:
+            path: ../src/pipeline/controle/icb_manifestos.py
+        - file:
+            path: ../src/pipeline/qualidade/chave_icb.sql
+        - file:
+            path: ../src/pipeline/qualidade/reconciliacao_icb.sql
