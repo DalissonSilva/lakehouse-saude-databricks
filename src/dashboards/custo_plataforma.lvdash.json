@@ -1,0 +1,1088 @@
+{
+  "datasets": [
+    {
+      "catalog": "saude_dev",
+      "displayName": "Cartões",
+      "name": "ds_cartoes",
+      "queryLines": [
+        "SELECT\n",
+        "  sum(CASE WHEN mes = date_trunc('MONTH', current_date()) THEN custo_usd END)  AS custo_mes_atual,\n",
+        "  sum(CASE WHEN data >= current_date() - INTERVAL 30 DAYS THEN custo_usd END) AS custo_30d,\n",
+        "  sum(CASE WHEN data >= current_date() - INTERVAL 30 DAYS\n",
+        "            AND ambiente = 'prd' THEN custo_usd END)                          AS pipeline_prd_30d\n",
+        "FROM uso_diario"
+      ],
+      "schema": "custo_plataforma"
+    },
+    {
+      "catalog": "saude_dev",
+      "displayName": "Projeção mensal",
+      "name": "ds_projecao",
+      "queryLines": [
+        "SELECT cenario, componente, como_calcula, custo_usd_mes\n",
+        "FROM projecao_mensal"
+      ],
+      "schema": "custo_plataforma"
+    },
+    {
+      "catalog": "saude_dev",
+      "displayName": "Custo diário (90 dias)",
+      "name": "ds_diario",
+      "queryLines": [
+        "SELECT data, categoria, produto, ambiente, sum(custo_usd) AS custo_usd\n",
+        "FROM uso_diario\n",
+        "WHERE data >= current_date() - INTERVAL 90 DAYS\n",
+        "GROUP BY ALL"
+      ],
+      "schema": "custo_plataforma"
+    },
+    {
+      "catalog": "saude_dev",
+      "displayName": "Custo mensal",
+      "name": "ds_mensal",
+      "queryLines": [
+        "SELECT mes, categoria, produto, ambiente, custo_usd\n",
+        "FROM custo_mensal"
+      ],
+      "schema": "custo_plataforma"
+    },
+    {
+      "catalog": "saude_dev",
+      "displayName": "Execuções do pipeline",
+      "name": "ds_execucoes",
+      "queryLines": [
+        "SELECT ambiente, execucao_id, inicio, minutos, dbus, custo_usd\n",
+        "FROM custo_execucao_pipeline\n",
+        "ORDER BY inicio DESC"
+      ],
+      "schema": "custo_plataforma"
+    },
+    {
+      "catalog": "saude_dev",
+      "displayName": "Armazenamento mensal",
+      "name": "ds_armazenamento",
+      "queryLines": [
+        "SELECT mes, gb_medio, preco_dsu_usd, custo_espaco_usd, custo_operacoes_usd,\n",
+        "       custo_total_usd, s3_espaco_equivalente_usd\n",
+        "FROM armazenamento_mensal\n",
+        "ORDER BY mes"
+      ],
+      "schema": "custo_plataforma"
+    },
+    {
+      "catalog": "saude_dev",
+      "displayName": "Armazenamento: componentes",
+      "name": "ds_armazenamento_comp",
+      "queryLines": [
+        "SELECT mes, componente, custo_usd\n",
+        "FROM armazenamento_mensal\n",
+        "LATERAL VIEW stack(2,\n",
+        "  'Databricks (espaço + operações)', CAST(custo_total_usd AS DOUBLE),\n",
+        "  'S3 Standard (só espaço)',         CAST(s3_espaco_equivalente_usd AS DOUBLE)) t AS componente, custo_usd"
+      ],
+      "schema": "custo_plataforma"
+    },
+    {
+      "catalog": "saude_dev",
+      "displayName": "Parâmetros",
+      "name": "ds_parametros",
+      "queryLines": [
+        "SELECT parametro, valor, unidade, descricao, fonte, data_referencia\n",
+        "FROM parametros\n",
+        "ORDER BY parametro"
+      ],
+      "schema": "custo_plataforma"
+    }
+  ],
+  "pages": [
+    {
+      "displayName": "1. Visão geral",
+      "layout": [
+        {
+          "position": {
+            "height": 2,
+            "width": 12,
+            "x": 0,
+            "y": 0
+          },
+          "widget": {
+            "multilineTextboxSpec": {
+              "lines": [
+                "## Custo da plataforma\n",
+                "\n",
+                "Preço de lista em USD (no Free nada é cobrado). Custo do workspace inteiro: o ambiente vem dos pipelines do projeto; o resto é compartilhado. Detalhes em docs/custo.md."
+              ]
+            },
+            "name": "t_visao"
+          }
+        },
+        {
+          "position": {
+            "height": 2,
+            "width": 4,
+            "x": 0,
+            "y": 2
+          },
+          "widget": {
+            "name": "c_mes",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_cartoes",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "expression": "SUM(`custo_mes_atual`)",
+                      "name": "sum(custo_mes_atual)"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "encodings": {
+                "value": {
+                  "displayName": "Custo no mês atual (US$)",
+                  "fieldName": "sum(custo_mes_atual)",
+                  "format": {
+                    "decimalPlaces": {
+                      "places": 2,
+                      "type": "max"
+                    },
+                    "prefix": "US$ ",
+                    "type": "number"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Custo no mês atual (US$)"
+              },
+              "version": 2,
+              "widgetType": "counter"
+            }
+          }
+        },
+        {
+          "position": {
+            "height": 2,
+            "width": 4,
+            "x": 4,
+            "y": 2
+          },
+          "widget": {
+            "name": "c_30d",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_cartoes",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "expression": "SUM(`custo_30d`)",
+                      "name": "sum(custo_30d)"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "encodings": {
+                "value": {
+                  "displayName": "Custo nos últimos 30 dias (US$)",
+                  "fieldName": "sum(custo_30d)",
+                  "format": {
+                    "decimalPlaces": {
+                      "places": 2,
+                      "type": "max"
+                    },
+                    "prefix": "US$ ",
+                    "type": "number"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Custo nos últimos 30 dias (US$)"
+              },
+              "version": 2,
+              "widgetType": "counter"
+            }
+          }
+        },
+        {
+          "position": {
+            "height": 2,
+            "width": 4,
+            "x": 8,
+            "y": 2
+          },
+          "widget": {
+            "name": "c_prd",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_cartoes",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "expression": "SUM(`pipeline_prd_30d`)",
+                      "name": "sum(pipeline_prd_30d)"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "encodings": {
+                "value": {
+                  "displayName": "Pipeline de prd, 30 dias (US$)",
+                  "fieldName": "sum(pipeline_prd_30d)",
+                  "format": {
+                    "decimalPlaces": {
+                      "places": 2,
+                      "type": "max"
+                    },
+                    "prefix": "US$ ",
+                    "type": "number"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Pipeline de prd, 30 dias (US$)"
+              },
+              "version": 2,
+              "widgetType": "counter"
+            }
+          }
+        },
+        {
+          "position": {
+            "height": 6,
+            "width": 12,
+            "x": 0,
+            "y": 4
+          },
+          "widget": {
+            "name": "b_diario",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_diario",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "expression": "`data`",
+                      "name": "data"
+                    },
+                    {
+                      "expression": "SUM(`custo_usd`)",
+                      "name": "sum(custo_usd)"
+                    },
+                    {
+                      "expression": "`categoria`",
+                      "name": "categoria"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "data": {
+                "queryName": "main_query"
+              },
+              "encodings": {
+                "color": {
+                  "displayName": "categoria",
+                  "fieldName": "categoria",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "x": {
+                  "displayName": "data",
+                  "fieldName": "data",
+                  "scale": {
+                    "type": "temporal"
+                  }
+                },
+                "y": {
+                  "displayName": "US$",
+                  "fieldName": "sum(custo_usd)",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": {
+                  "fields": [],
+                  "value": "Custo diário por categoria (90 dias)"
+                }
+              },
+              "version": 3,
+              "widgetType": "bar"
+            }
+          }
+        },
+        {
+          "position": {
+            "height": 6,
+            "width": 6,
+            "x": 0,
+            "y": 10
+          },
+          "widget": {
+            "name": "b_mensal_produto",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_mensal",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "expression": "`mes`",
+                      "name": "mes"
+                    },
+                    {
+                      "expression": "SUM(`custo_usd`)",
+                      "name": "sum(custo_usd)"
+                    },
+                    {
+                      "expression": "`produto`",
+                      "name": "produto"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "data": {
+                "queryName": "main_query"
+              },
+              "encodings": {
+                "color": {
+                  "displayName": "produto",
+                  "fieldName": "produto",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "x": {
+                  "displayName": "mes",
+                  "fieldName": "mes",
+                  "scale": {
+                    "type": "temporal"
+                  }
+                },
+                "y": {
+                  "displayName": "US$",
+                  "fieldName": "sum(custo_usd)",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": {
+                  "fields": [],
+                  "value": "Custo mensal por produto"
+                }
+              },
+              "version": 3,
+              "widgetType": "bar"
+            }
+          }
+        },
+        {
+          "position": {
+            "height": 6,
+            "width": 6,
+            "x": 6,
+            "y": 10
+          },
+          "widget": {
+            "name": "b_mensal_ambiente",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_mensal",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "expression": "`mes`",
+                      "name": "mes"
+                    },
+                    {
+                      "expression": "SUM(`custo_usd`)",
+                      "name": "sum(custo_usd)"
+                    },
+                    {
+                      "expression": "`ambiente`",
+                      "name": "ambiente"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "data": {
+                "queryName": "main_query"
+              },
+              "encodings": {
+                "color": {
+                  "displayName": "ambiente",
+                  "fieldName": "ambiente",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "x": {
+                  "displayName": "mes",
+                  "fieldName": "mes",
+                  "scale": {
+                    "type": "temporal"
+                  }
+                },
+                "y": {
+                  "displayName": "US$",
+                  "fieldName": "sum(custo_usd)",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": {
+                  "fields": [],
+                  "value": "Custo mensal por ambiente"
+                }
+              },
+              "version": 3,
+              "widgetType": "bar"
+            }
+          }
+        }
+      ],
+      "layoutVersion": "GRID_V1",
+      "name": "visao_geral",
+      "pageType": "PAGE_TYPE_CANVAS"
+    },
+    {
+      "displayName": "2. Pipeline",
+      "layout": [
+        {
+          "position": {
+            "height": 2,
+            "width": 12,
+            "x": 0,
+            "y": 0
+          },
+          "widget": {
+            "multilineTextboxSpec": {
+              "lines": [
+                "## Pipeline\n",
+                "\n",
+                "Custo e duração de cada execução. Carga de histórico custa dezenas de vezes uma execução de rotina; sem dado novo, as materialized views não recalculam (NO_OP)."
+              ]
+            },
+            "name": "t_pipeline"
+          }
+        },
+        {
+          "position": {
+            "height": 6,
+            "width": 12,
+            "x": 0,
+            "y": 2
+          },
+          "widget": {
+            "name": "b_execucao",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_execucoes",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "expression": "`inicio`",
+                      "name": "inicio"
+                    },
+                    {
+                      "expression": "SUM(`custo_usd`)",
+                      "name": "sum(custo_usd)"
+                    },
+                    {
+                      "expression": "`ambiente`",
+                      "name": "ambiente"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "data": {
+                "queryName": "main_query"
+              },
+              "encodings": {
+                "color": {
+                  "displayName": "ambiente",
+                  "fieldName": "ambiente",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "x": {
+                  "displayName": "inicio",
+                  "fieldName": "inicio",
+                  "scale": {
+                    "type": "temporal"
+                  }
+                },
+                "y": {
+                  "displayName": "US$",
+                  "fieldName": "sum(custo_usd)",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": {
+                  "fields": [],
+                  "value": "Custo por execução"
+                }
+              },
+              "version": 3,
+              "widgetType": "bar"
+            }
+          }
+        },
+        {
+          "position": {
+            "height": 7,
+            "width": 12,
+            "x": 0,
+            "y": 8
+          },
+          "widget": {
+            "name": "tb_execucoes",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_execucoes",
+                  "disaggregated": true,
+                  "fields": [
+                    {
+                      "expression": "`ambiente`",
+                      "name": "ambiente"
+                    },
+                    {
+                      "expression": "`inicio`",
+                      "name": "inicio"
+                    },
+                    {
+                      "expression": "`minutos`",
+                      "name": "minutos"
+                    },
+                    {
+                      "expression": "`dbus`",
+                      "name": "dbus"
+                    },
+                    {
+                      "expression": "`custo_usd`",
+                      "name": "custo_usd"
+                    },
+                    {
+                      "expression": "`execucao_id`",
+                      "name": "execucao_id"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "encodings": {
+                "columns": [
+                  {
+                    "displayName": "ambiente",
+                    "fieldName": "ambiente"
+                  },
+                  {
+                    "displayName": "inicio",
+                    "fieldName": "inicio"
+                  },
+                  {
+                    "displayName": "minutos",
+                    "fieldName": "minutos"
+                  },
+                  {
+                    "displayName": "dbus",
+                    "fieldName": "dbus"
+                  },
+                  {
+                    "displayName": "custo_usd",
+                    "fieldName": "custo_usd"
+                  },
+                  {
+                    "displayName": "execucao_id",
+                    "fieldName": "execucao_id"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Execuções"
+              },
+              "version": 2,
+              "widgetType": "table"
+            }
+          }
+        }
+      ],
+      "layoutVersion": "GRID_V1",
+      "name": "pipeline",
+      "pageType": "PAGE_TYPE_CANVAS"
+    },
+    {
+      "displayName": "3. Armazenamento",
+      "layout": [
+        {
+          "position": {
+            "height": 2,
+            "width": 12,
+            "x": 0,
+            "y": 0
+          },
+          "widget": {
+            "multilineTextboxSpec": {
+              "lines": [
+                "## Armazenamento\n",
+                "\n",
+                "1 DSU de espaço = 1 GB-mês. Operações (leitura e escrita de arquivos) são cobradas à parte. A comparação com S3 usa o preço de referência em parametros."
+              ]
+            },
+            "name": "t_armaz"
+          }
+        },
+        {
+          "position": {
+            "height": 6,
+            "width": 6,
+            "x": 0,
+            "y": 2
+          },
+          "widget": {
+            "name": "l_gb",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_armazenamento",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "expression": "`mes`",
+                      "name": "mes"
+                    },
+                    {
+                      "expression": "SUM(`gb_medio`)",
+                      "name": "sum(gb_medio)"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "data": {
+                "queryName": "main_query"
+              },
+              "encodings": {
+                "x": {
+                  "displayName": "mes",
+                  "fieldName": "mes",
+                  "scale": {
+                    "type": "temporal"
+                  }
+                },
+                "y": {
+                  "displayName": "GB",
+                  "fieldName": "sum(gb_medio)",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": {
+                  "fields": [],
+                  "value": "GB médio armazenado por mês"
+                }
+              },
+              "version": 3,
+              "widgetType": "line"
+            }
+          }
+        },
+        {
+          "position": {
+            "height": 6,
+            "width": 6,
+            "x": 6,
+            "y": 2
+          },
+          "widget": {
+            "name": "b_armaz",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_armazenamento_comp",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "expression": "`componente`",
+                      "name": "componente"
+                    },
+                    {
+                      "expression": "`mes`",
+                      "name": "mes"
+                    },
+                    {
+                      "expression": "SUM(`custo_usd`)",
+                      "name": "sum(custo_usd)"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "data": {
+                "queryName": "main_query"
+              },
+              "encodings": {
+                "color": {
+                  "displayName": "componente",
+                  "fieldName": "componente",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "x": {
+                  "displayName": "mes",
+                  "fieldName": "mes",
+                  "scale": {
+                    "type": "temporal"
+                  }
+                },
+                "y": {
+                  "displayName": "US$",
+                  "fieldName": "sum(custo_usd)",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": {
+                  "fields": [],
+                  "value": "Databricks x S3 Standard:"
+                }
+              },
+              "version": 3,
+              "widgetType": "bar"
+            }
+          }
+        },
+        {
+          "position": {
+            "height": 5,
+            "width": 12,
+            "x": 0,
+            "y": 8
+          },
+          "widget": {
+            "name": "tb_armaz",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_armazenamento",
+                  "disaggregated": true,
+                  "fields": [
+                    {
+                      "expression": "`mes`",
+                      "name": "mes"
+                    },
+                    {
+                      "expression": "`gb_medio`",
+                      "name": "gb_medio"
+                    },
+                    {
+                      "expression": "`preco_dsu_usd`",
+                      "name": "preco_dsu_usd"
+                    },
+                    {
+                      "expression": "`custo_espaco_usd`",
+                      "name": "custo_espaco_usd"
+                    },
+                    {
+                      "expression": "`custo_operacoes_usd`",
+                      "name": "custo_operacoes_usd"
+                    },
+                    {
+                      "expression": "`custo_total_usd`",
+                      "name": "custo_total_usd"
+                    },
+                    {
+                      "expression": "`s3_espaco_equivalente_usd`",
+                      "name": "s3_espaco_equivalente_usd"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "encodings": {
+                "columns": [
+                  {
+                    "displayName": "mes",
+                    "fieldName": "mes"
+                  },
+                  {
+                    "displayName": "gb_medio",
+                    "fieldName": "gb_medio"
+                  },
+                  {
+                    "displayName": "preco_dsu_usd",
+                    "fieldName": "preco_dsu_usd"
+                  },
+                  {
+                    "displayName": "custo_espaco_usd",
+                    "fieldName": "custo_espaco_usd"
+                  },
+                  {
+                    "displayName": "custo_operacoes_usd",
+                    "fieldName": "custo_operacoes_usd"
+                  },
+                  {
+                    "displayName": "custo_total_usd",
+                    "fieldName": "custo_total_usd"
+                  },
+                  {
+                    "displayName": "s3_espaco_equivalente_usd",
+                    "fieldName": "s3_espaco_equivalente_usd"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Detalhe mensal"
+              },
+              "version": 2,
+              "widgetType": "table"
+            }
+          }
+        }
+      ],
+      "layoutVersion": "GRID_V1",
+      "name": "armazenamento",
+      "pageType": "PAGE_TYPE_CANVAS"
+    },
+    {
+      "displayName": "4. Cenários",
+      "layout": [
+        {
+          "position": {
+            "height": 2,
+            "width": 12,
+            "x": 0,
+            "y": 0
+          },
+          "widget": {
+            "multilineTextboxSpec": {
+              "lines": [
+                "## Projeção mensal de prd\n",
+                "\n",
+                "Serverless: o DBU já inclui a máquina. Cluster clássico na AWS: DBU da Databricks + EC2 e S3 cobrados pela AWS. Linha vazia = parâmetro ainda não informado."
+              ]
+            },
+            "name": "t_cenarios"
+          }
+        },
+        {
+          "position": {
+            "height": 6,
+            "width": 12,
+            "x": 0,
+            "y": 2
+          },
+          "widget": {
+            "name": "tb_projecao",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_projecao",
+                  "disaggregated": true,
+                  "fields": [
+                    {
+                      "expression": "`cenario`",
+                      "name": "cenario"
+                    },
+                    {
+                      "expression": "`componente`",
+                      "name": "componente"
+                    },
+                    {
+                      "expression": "`custo_usd_mes`",
+                      "name": "custo_usd_mes"
+                    },
+                    {
+                      "expression": "`como_calcula`",
+                      "name": "como_calcula"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "encodings": {
+                "columns": [
+                  {
+                    "displayName": "cenario",
+                    "fieldName": "cenario"
+                  },
+                  {
+                    "displayName": "componente",
+                    "fieldName": "componente"
+                  },
+                  {
+                    "displayName": "custo_usd_mes",
+                    "fieldName": "custo_usd_mes"
+                  },
+                  {
+                    "displayName": "como_calcula",
+                    "fieldName": "como_calcula"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Projeção mensal (USD)"
+              },
+              "version": 2,
+              "widgetType": "table"
+            }
+          }
+        },
+        {
+          "position": {
+            "height": 6,
+            "width": 12,
+            "x": 0,
+            "y": 8
+          },
+          "widget": {
+            "name": "tb_parametros",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_parametros",
+                  "disaggregated": true,
+                  "fields": [
+                    {
+                      "expression": "`parametro`",
+                      "name": "parametro"
+                    },
+                    {
+                      "expression": "`valor`",
+                      "name": "valor"
+                    },
+                    {
+                      "expression": "`unidade`",
+                      "name": "unidade"
+                    },
+                    {
+                      "expression": "`descricao`",
+                      "name": "descricao"
+                    },
+                    {
+                      "expression": "`fonte`",
+                      "name": "fonte"
+                    },
+                    {
+                      "expression": "`data_referencia`",
+                      "name": "data_referencia"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "encodings": {
+                "columns": [
+                  {
+                    "displayName": "parametro",
+                    "fieldName": "parametro"
+                  },
+                  {
+                    "displayName": "valor",
+                    "fieldName": "valor"
+                  },
+                  {
+                    "displayName": "unidade",
+                    "fieldName": "unidade"
+                  },
+                  {
+                    "displayName": "descricao",
+                    "fieldName": "descricao"
+                  },
+                  {
+                    "displayName": "fonte",
+                    "fieldName": "fonte"
+                  },
+                  {
+                    "displayName": "data_referencia",
+                    "fieldName": "data_referencia"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Parâmetros"
+              },
+              "version": 2,
+              "widgetType": "table"
+            }
+          }
+        }
+      ],
+      "layoutVersion": "GRID_V1",
+      "name": "cenarios",
+      "pageType": "PAGE_TYPE_CANVAS"
+    }
+  ],
+  "uiSettings": {
+    "applyModeEnabled": false,
+    "theme": {
+      "widgetHeaderAlignment": "ALIGNMENT_UNSPECIFIED"
+    }
+  }
+}

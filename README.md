@@ -22,6 +22,7 @@ O Free Edition impõe restrições: um workspace, um pipeline ativo, só serverl
 - [Estrutura do repositório](#estrutura-do-repositório)
 - [Decisões de arquitetura](#decisões-de-arquitetura)
 - [Números](#números)
+- [Custo](#custo)
 - [Evolução do projeto](#evolução-do-projeto)
 
 ## O problema
@@ -244,12 +245,13 @@ Para rodar os scripts manuais (verificação e metric views) a partir da `main`,
 ```
 .github/workflows/   ci.yml · cd.yml · ingestao-ans.yml
 consumo/             metric views (aplicadas fora do bundle)
-docs/                governança, dicionário da ANS, diagramas e prints (img/)
+custo/               views de custo da plataforma (aplicadas fora do bundle)
+docs/                governança, custo, dicionário da ANS, diagramas e prints (img/)
 extracao/            extrator da ANS e controle de execuções
 infra/               bootstrap do Unity Catalog
-resources/           pipeline e dashboard (bundle)
+resources/           pipeline e dashboards (bundle)
 src/pipeline/        bronze · silver · gold · controle
-src/dashboards/      dashboard AI/BI (.lvdash.json)
+src/dashboards/      dashboards AI/BI: carteira e custo (.lvdash.json)
 databricks.yml       bundle, variáveis e targets dev, hml, prd
 verificacao_competencias.sql   reconciliação entre camadas
 ```
@@ -285,11 +287,28 @@ Medidos em prd em dezembro de 2026, competência 202610.
 | Beneficiários odontológicos em 202610 | 37,6 milhões (+7,2% em 12 meses) |
 | Operadoras com beneficiário (médico-hospitalar) | 665 |
 | Ingestão mensal sem novidades | cerca de 13 min de carga e 51 min de verificação de republicações |
-| Pipeline sem mudança na origem | atualização incremental, sem reprocessar as camadas |
+| Pipeline sem mudança na origem | cerca de 1,2 min: as materialized views escolhem `NO_OP` (event log), sem reprocessar as camadas |
+| Carga do histórico completo em prd | 45 a 48 min |
+
+## Custo
+
+Custo tratado como requisito: as views do schema `custo_plataforma` ([custo/custo_plataforma.sql](custo/custo_plataforma.sql)) leem `system.billing.usage` e `system.billing.list_prices` e calculam o custo a **preço de lista, em USD**. No Free nada é cobrado; o número responde "quanto custaria". O dashboard **Custo da plataforma**, versionado no bundle, mostra visão geral, custo por execução do pipeline, armazenamento e projeção.
+
+| Recorte | Valor |
+|---|---|
+| Computação do workspace, 20/11 a 14/12/2026 | US$ 62,50 (65% SQL warehouse, 22% pipelines) |
+| Execução de rotina do pipeline de prd | US$ 0,12 a 0,17 |
+| Carga do histórico completo em prd | cerca de US$ 6 |
+| Armazenamento padrão | US$ 0,023 por GB-mês, mesmo patamar do S3 Standard |
+| Projeção mensal de prd em regime | pipeline cerca de US$ 1,50 · armazenamento US$ 4 a 6 · warehouse US$ 30 a 60, conforme o uso |
+
+Os tipos de custo (DBU, armazenamento, operações, rede, serviços gerenciados), a diferença entre pagar só à Databricks no serverless e pagar Databricks + AWS (EC2 e S3) no clássico e os cenários de projeção estão em [docs/custo.md](docs/custo.md).
 
 > **No ambiente corporativo**
-> - **Custo como requisito:** consumo de DBUs por pipeline, warehouse e job (tabelas de sistema de billing), somado ao custo de instâncias, quando o compute é clássico, e ao de armazenamento na nuvem. Os recursos teriam tags de centro de custo e orçamento com alerta.
-> - **No Free não há cobrança.** Os tempos acima servem de base para estimar o custo equivalente.
+> - **Duas faturas:** com compute clássico, o `system.billing` (DBU) se junta ao Cost and Usage Report da AWS (EC2, EBS, S3, NAT) pelas mesmas tags de centro de custo, domínio e ambiente.
+> - **Rateio e controle:** `custom_tags` nos recursos, *budget policies* no serverless, orçamento na conta com alerta SQL sobre `custo_mensal`.
+> - **Preço negociado:** o custo real usa o desconto do contrato; o preço de lista serve para comparar cenários.
+> - **Acesso:** o dashboard de custo fica restrito ao grupo do AD de FinOps e da plataforma.
 
 ## Evolução do projeto
 

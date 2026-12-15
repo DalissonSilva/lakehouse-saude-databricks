@@ -10,6 +10,11 @@
 /src/dashboards/                                  @DalissonSilva
 /resources/carteira_beneficiarios.dashboard.yml   @DalissonSilva
 
+# Custo da plataforma: regra de cálculo e painel técnico
+# No corporativo: @org/time-plataforma ou FinOps
+/custo/                                           @DalissonSilva
+/resources/custo_plataforma.dashboard.yml         @DalissonSilva
+
 # Pipelines de deploy: mudam o que chega em prd
 /.github/                                         @DalissonSilva
 /databricks.yml                                   @DalissonSilva

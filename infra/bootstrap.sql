@@ -54,6 +54,9 @@ CREATE SCHEMA IF NOT EXISTS stage
 CREATE SCHEMA IF NOT EXISTS consumo_carteira
   COMMENT 'Camada de consumo do domínio de carteira: metric views sobre a gold. Fora do pipeline (consumo/)';
 
+CREATE SCHEMA IF NOT EXISTS custo_plataforma
+  COMMENT 'Custo da plataforma a preço de lista (USD): uso diário, mensal, por execução, armazenamento e projeção. Fora do pipeline (custo/)';
+
 
 -- ---------------------------------------------------------------------
 -- Ambiente: prd
@@ -96,11 +99,14 @@ CREATE SCHEMA IF NOT EXISTS stage
 CREATE SCHEMA IF NOT EXISTS consumo_carteira
   COMMENT 'Camada de consumo do domínio de carteira: metric views sobre a gold. Fora do pipeline (consumo/)';
 
+CREATE SCHEMA IF NOT EXISTS custo_plataforma
+  COMMENT 'Custo da plataforma a preço de lista (USD): uso diário, mensal, por execução, armazenamento e projeção. Fora do pipeline (custo/)';
+
 
 -- ---------------------------------------------------------------------
--- Conferência: deve listar 10 esquemas por catálogo
+-- Conferência: deve listar 11 esquemas por catálogo
 -- (landing, bronze_ans, bronze_sintetico, silver_ans, silver_sintetico,
---  gold_carteira, consumo_carteira, documentacao, stage, information_schema)
+--  gold_carteira, consumo_carteira, custo_plataforma, documentacao, stage, information_schema)
 -- ---------------------------------------------------------------------
 SELECT catalog_name, schema_name, comment
 FROM system.information_schema.schemata
