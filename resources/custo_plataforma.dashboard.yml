@@ -1,0 +1,20 @@
+# Dashboard técnico de custo da plataforma (4 páginas), sobre as views de
+# custo_plataforma (custo/custo_plataforma.sql). Mesmo padrão do dashboard de negócio:
+# datasets sem catálogo, dataset_catalog define dev ou prd.
+#
+# Ajuste visual: editar a cópia de dev no UI e trazer de volta com
+#   databricks bundle generate dashboard --resource custo_plataforma --force
+# Não editar o .lvdash.json à mão, exceto pelos datasets.
+#
+# Leitura: as views leem system.billing; quem abre precisa de acesso às tabelas de
+# sistema (embed_credentials: false). Sem permissão para "users": custo não é painel
+# aberto. No corporativo, CAN_READ para o grupo do AD de FinOps e da plataforma.
+resources:
+  dashboards:
+    custo_plataforma:
+      display_name: Custo da plataforma
+      file_path: ../src/dashboards/custo_plataforma.lvdash.json
+      warehouse_id: ${var.warehouse_id}
+      dataset_catalog: ${var.catalogo}
+      dataset_schema: custo_plataforma
+      embed_credentials: false
