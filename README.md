@@ -72,7 +72,7 @@ O dashboard responde a quatro perguntas sobre o mercado de planos de saúde:
 | Bronze | Pipeline (Auto Loader, append) | todas as versões de todos os arquivos, como vieram, com colunas de linhagem `dl_*` |
 | Silver | Pipeline (materialized view) | versão vigente por competência/UF, tipagem, limpeza, expectations, chave natural de 12 colunas |
 | Gold | Pipeline (materialized views) | dimensões, fato no grão da ANS e fatos agregados para consumo |
-| Consumo | Metric views + dashboard AI/BI | `mercado` e `perfil` definem medidas e dimensões uma vez só. O dashboard de 4 páginas lê delas |
+| Consumo | Metric views + dashboard AI/BI | `mercado` e `perfil` definem medidas e dimensões uma vez só. O dashboard (4 páginas de negócio e 1 de governança) lê delas |
 
 ![Fluxo completo](docs/img/fluxo_completo.png)
 
@@ -158,6 +158,17 @@ A linhagem do Unity Catalog liga cada indicador à origem: bronze → silver →
 
 Essa configuração fica fora do bundle. O registro e a receita para refazer estão em [docs/governanca.md](docs/governanca.md).
 
+**Página de Governança** (página 5 do dashboard de carteira), com dados reais lidos do schema `stage` e do event log:
+- cartões: competências que conferem e divergentes, registros com falha na última execução do pipeline e dias desde a última ingestão com sucesso;
+- execuções da ingestão (`stage.execucoes`): status, duração, modo, competências, UFs, linhas novas e republicadas, link do GitHub Actions;
+- arquivos gravados na landing: competência, UF, versão e diferença de linhas para a versão anterior;
+- reconciliação entre camadas e unicidade da chave, por competência;
+- expectations por execução do pipeline, regra a regra, nos últimos 30 dias.
+
+![Página de Governança em prd: 66 competências conferindo, execuções da ingestão e arquivos republicados](docs/img/dashboard_governanca.png)
+
+Com `FAIL`, uma divergência interrompe o pipeline e não chega à página: ela mostra o último estado aprovado, e a falha em si aparece no event log e na notificação do pipeline.
+
 ## Ambientes e entrega (CI/CD)
 
 | | dev | prd |
@@ -218,7 +229,7 @@ GROUP BY ALL
 ORDER BY ALL;
 ```
 
-**Dashboard AI/BI** "Carteira de beneficiários (ANS)" (`src/dashboards/`), versionado no bundle e publicado em prd pelo CD. Tem 4 páginas: Visão geral, Mercado e operadoras, Concentração e Perfil. Os filtros globais são competência, cobertura, região e UF, implementados como parâmetros para que participação e concentração sejam recalculadas no recorte.
+**Dashboard AI/BI** "Carteira de beneficiários (ANS)" (`src/dashboards/`), versionado no bundle e publicado em prd pelo CD. Tem 4 páginas de negócio (Visão geral, Mercado e operadoras, Concentração e Perfil) e uma de Governança, descrita em Governança e catálogo. Os filtros globais são competência, cobertura, região e UF, implementados como parâmetros para que participação e concentração sejam recalculadas no recorte.
 
 Os datasets não têm catálogo no nome. `dataset_catalog: ${var.catalogo}` faz o mesmo arquivo ler dev ou prd. O layout é editado no UI, na cópia de dev, e trazido para o repositório com `bundle generate dashboard --resource`.
 
@@ -343,5 +354,5 @@ Este é o segundo projeto com os mesmos dados. O primeiro, [datalake-dashboard-a
 | Estoque | Somado entre meses em alguns totais | Semiaditivo, documentado na medida |
 | Médico e odonto | Somados | Cobertura no grão, nunca somada |
 | Regra dos indicadores | No código de cada gráfico | Metric view única, com dono e revisão obrigatória |
-| Governança | Histórico de cargas simulado | Controle real de execuções e event log do pipeline |
+| Governança | Histórico de cargas simulado | Página de governança com execuções reais da ingestão, arquivos carregados, reconciliação e expectations do event log |
 | Conferência | Manual, quando lembrada | Chave e reconciliação dentro do pipeline: número que não bate falha a atualização |
