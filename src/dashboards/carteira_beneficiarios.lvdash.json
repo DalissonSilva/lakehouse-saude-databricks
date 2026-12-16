@@ -1143,6 +1143,147 @@
         ")\n"
       ],
       "schema": "consumo_carteira"
+    },
+    {
+      "catalog": "saude_dev",
+      "displayName": "Governança: cartões",
+      "name": "ds_gov_cartoes",
+      "queryLines": [
+        "-- Uma linha. Schema qualificado (stage): o dashboard usa consumo_carteira como padrão.\n",
+        "WITH rec AS (\n",
+        "  SELECT count(*) AS competencias, count_if((linhas_manifesto = linhas_bronze AND linhas_bronze = linhas_silver\n",
+        "         AND linhas_silver = linhas_gold_detalhe AND linhas_silver = linhas_gold_resumo\n",
+        "         AND linhas_silver = linhas_gold_mercado AND linhas_silver = linhas_gold_perfil)) AS conferem\n",
+        "  FROM stage.qualidade_reconciliacao_icb\n",
+        "),\n",
+        "chave AS (\n",
+        "  SELECT coalesce(sum(linhas_excedentes), 0) AS linhas_excedentes\n",
+        "  FROM stage.qualidade_chave_icb\n",
+        "),\n",
+        "ultimo_update AS (\n",
+        "  SELECT max_by(origin.update_id, timestamp) AS update_id\n",
+        "  FROM stage.event_log_lakehouse_saude\n",
+        "  WHERE event_type = 'update_progress'\n",
+        "),\n",
+        "falhas AS (\n",
+        "  SELECT coalesce(sum(e.failed_records), 0) AS registros_com_falha\n",
+        "  FROM stage.event_log_lakehouse_saude l\n",
+        "  LATERAL VIEW explode(from_json(l.details:flow_progress.data_quality.expectations,\n",
+        "      'array<struct<name:string,dataset:string,passed_records:bigint,failed_records:bigint>>')) x AS e\n",
+        "  WHERE l.event_type = 'flow_progress'\n",
+        "    AND l.origin.update_id = (SELECT update_id FROM ultimo_update)\n",
+        "),\n",
+        "ingestao AS (\n",
+        "  SELECT datediff(current_date(), max(to_date(inicio_local))) AS dias_desde_ingestao\n",
+        "  FROM stage.execucoes\n",
+        "  WHERE status_execucao = 'sucesso'\n",
+        ")\n",
+        "SELECT rec.competencias, rec.conferem, rec.competencias - rec.conferem AS divergentes,\n",
+        "       chave.linhas_excedentes, falhas.registros_com_falha, ingestao.dias_desde_ingestao\n",
+        "FROM rec, chave, falhas, ingestao"
+      ],
+      "schema": "consumo_carteira"
+    },
+    {
+      "catalog": "saude_dev",
+      "displayName": "Governança: execuções da ingestão",
+      "name": "ds_gov_execucoes",
+      "queryLines": [
+        "-- Uma linha por execução do workflow de ingestão (GitHub Actions).\n",
+        "SELECT inicio_local                          AS inicio,\n",
+        "       status_execucao                       AS status,\n",
+        "       ambiente,\n",
+        "       gatilho,\n",
+        "       modo,\n",
+        "       competencias,\n",
+        "       ufs,\n",
+        "       duracao_min,\n",
+        "       novas,\n",
+        "       republicadas,\n",
+        "       sem_mudanca,\n",
+        "       linhas_gravadas,\n",
+        "       etapas_com_erro,\n",
+        "       erro,\n",
+        "       url_execucao\n",
+        "FROM stage.execucoes\n",
+        "ORDER BY inicio_local DESC NULLS LAST\n",
+        "LIMIT 100"
+      ],
+      "schema": "consumo_carteira"
+    },
+    {
+      "catalog": "saude_dev",
+      "displayName": "Governança: arquivos carregados",
+      "name": "ds_gov_arquivos",
+      "queryLines": [
+        "-- Uma linha por competência × UF gravada ou republicada numa execução (itens do evento etapa).\n",
+        "SELECT from_utc_timestamp(e.registrado_em, 'America/Maceio') AS registrado_em,\n",
+        "       e.run_id,\n",
+        "       i.competencia,\n",
+        "       i.uf,\n",
+        "       i.acao,\n",
+        "       i.versao,\n",
+        "       i.linhas,\n",
+        "       i.linhas_versao_anterior,\n",
+        "       i.linhas - i.linhas_versao_anterior                   AS diferenca_linhas\n",
+        "FROM stage.execucoes_eventos e\n",
+        "LATERAL VIEW explode(e.itens) x AS i\n",
+        "WHERE e.evento = 'etapa'\n",
+        "ORDER BY e.registrado_em DESC, i.competencia DESC, i.uf\n",
+        "LIMIT 500"
+      ],
+      "schema": "consumo_carteira"
+    },
+    {
+      "catalog": "saude_dev",
+      "displayName": "Governança: reconciliação e chave",
+      "name": "ds_gov_reconciliacao",
+      "queryLines": [
+        "-- Uma linha por competência: contagem de linhas em cada camada e unicidade da chave.\n",
+        "-- As regras rodam no pipeline com FAIL: competência divergente faz o update falhar e não chega\n",
+        "-- a ser gravada aqui. Esta tabela mostra o último estado aprovado.\n",
+        "SELECT r.competencia,\n",
+        "       CASE WHEN (linhas_manifesto = linhas_bronze AND linhas_bronze = linhas_silver\n",
+        "         AND linhas_silver = linhas_gold_detalhe AND linhas_silver = linhas_gold_resumo\n",
+        "         AND linhas_silver = linhas_gold_mercado AND linhas_silver = linhas_gold_perfil) AND coalesce(c.linhas_excedentes, 0) = 0\n",
+        "            THEN 'Confere' ELSE 'Diverge' END             AS situacao,\n",
+        "       r.ufs_manifesto,\n",
+        "       r.linhas_manifesto,\n",
+        "       r.linhas_bronze,\n",
+        "       r.linhas_silver,\n",
+        "       r.linhas_gold_detalhe,\n",
+        "       r.linhas_gold_mercado,\n",
+        "       r.linhas_gold_perfil,\n",
+        "       c.chaves,\n",
+        "       c.linhas_excedentes\n",
+        "FROM stage.qualidade_reconciliacao_icb r\n",
+        "LEFT JOIN stage.qualidade_chave_icb c\n",
+        "  ON date_format(c.competencia, 'yyyyMM') = r.competencia\n",
+        "ORDER BY r.competencia DESC"
+      ],
+      "schema": "consumo_carteira"
+    },
+    {
+      "catalog": "saude_dev",
+      "displayName": "Governança: expectations por execução",
+      "name": "ds_gov_expectations",
+      "queryLines": [
+        "-- Uma linha por regra e tabela em cada execução do pipeline dos últimos 30 dias.\n",
+        "SELECT from_utc_timestamp(max(l.timestamp), 'America/Maceio') AS execucao,\n",
+        "       l.origin.update_id                                AS update_id,\n",
+        "       e.dataset                                         AS tabela,\n",
+        "       e.name                                            AS regra,\n",
+        "       sum(e.passed_records)                             AS aprovados,\n",
+        "       sum(e.failed_records)                             AS com_falha\n",
+        "FROM stage.event_log_lakehouse_saude l\n",
+        "LATERAL VIEW explode(from_json(l.details:flow_progress.data_quality.expectations,\n",
+        "    'array<struct<name:string,dataset:string,passed_records:bigint,failed_records:bigint>>')) x AS e\n",
+        "WHERE l.event_type = 'flow_progress'\n",
+        "  AND l.timestamp >= current_timestamp() - INTERVAL 30 DAYS\n",
+        "GROUP BY l.origin.update_id, e.dataset, e.name\n",
+        "ORDER BY execucao DESC, tabela, regra"
+      ],
+      "schema": "consumo_carteira"
     }
   ],
   "pages": [
@@ -2766,6 +2907,684 @@
       ],
       "layoutVersion": "GRID_V1",
       "name": "perfil",
+      "pageType": "PAGE_TYPE_CANVAS"
+    },
+    {
+      "displayName": "5. Governança",
+      "layout": [
+        {
+          "position": {
+            "height": 2,
+            "width": 12,
+            "x": 0,
+            "y": 0
+          },
+          "widget": {
+            "multilineTextboxSpec": {
+              "lines": [
+                "## Governança\n",
+                "\n",
+                "Operação da plataforma com dados reais: execuções da ingestão (GitHub Actions), arquivos gravados na landing, reconciliação entre camadas e expectations do pipeline. A chave e a reconciliação rodam no pipeline com ação FAIL: uma competência que não bate interrompe a atualização e não chega a esta página, que mostra o último estado aprovado. Os filtros de competência, cobertura e território não se aplicam aqui."
+              ]
+            },
+            "name": "t_governanca"
+          }
+        },
+        {
+          "position": {
+            "height": 2,
+            "width": 3,
+            "x": 0,
+            "y": 2
+          },
+          "widget": {
+            "name": "c_gov_competencias",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_gov_cartoes",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "expression": "SUM(`conferem`)",
+                      "name": "sum(conferem)"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "encodings": {
+                "value": {
+                  "displayName": "Competências que conferem",
+                  "fieldName": "sum(conferem)",
+                  "format": {
+                    "decimalPlaces": {
+                      "places": 0,
+                      "type": "max"
+                    },
+                    "type": "number"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Competências que conferem"
+              },
+              "version": 2,
+              "widgetType": "counter"
+            }
+          }
+        },
+        {
+          "position": {
+            "height": 2,
+            "width": 3,
+            "x": 3,
+            "y": 2
+          },
+          "widget": {
+            "name": "c_gov_divergentes",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_gov_cartoes",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "expression": "SUM(`divergentes`)",
+                      "name": "sum(divergentes)"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "encodings": {
+                "value": {
+                  "displayName": "Competências divergentes",
+                  "fieldName": "sum(divergentes)",
+                  "format": {
+                    "decimalPlaces": {
+                      "places": 0,
+                      "type": "max"
+                    },
+                    "type": "number"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Competências divergentes"
+              },
+              "version": 2,
+              "widgetType": "counter"
+            }
+          }
+        },
+        {
+          "position": {
+            "height": 2,
+            "width": 3,
+            "x": 6,
+            "y": 2
+          },
+          "widget": {
+            "name": "c_gov_falhas",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_gov_cartoes",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "expression": "SUM(`registros_com_falha`)",
+                      "name": "sum(registros_com_falha)"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "encodings": {
+                "value": {
+                  "displayName": "Registros com falha (última execução)",
+                  "fieldName": "sum(registros_com_falha)",
+                  "format": {
+                    "decimalPlaces": {
+                      "places": 0,
+                      "type": "max"
+                    },
+                    "type": "number"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Registros com falha (última execução)"
+              },
+              "version": 2,
+              "widgetType": "counter"
+            }
+          }
+        },
+        {
+          "position": {
+            "height": 2,
+            "width": 3,
+            "x": 9,
+            "y": 2
+          },
+          "widget": {
+            "name": "c_gov_dias",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_gov_cartoes",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "expression": "SUM(`dias_desde_ingestao`)",
+                      "name": "sum(dias_desde_ingestao)"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "encodings": {
+                "value": {
+                  "displayName": "Dias desde a última ingestão com sucesso",
+                  "fieldName": "sum(dias_desde_ingestao)",
+                  "format": {
+                    "decimalPlaces": {
+                      "places": 0,
+                      "type": "max"
+                    },
+                    "type": "number"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Dias desde a última ingestão com sucesso"
+              },
+              "version": 2,
+              "widgetType": "counter"
+            }
+          }
+        },
+        {
+          "position": {
+            "height": 6,
+            "width": 12,
+            "x": 0,
+            "y": 4
+          },
+          "widget": {
+            "name": "tb_gov_execucoes",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_gov_execucoes",
+                  "disaggregated": true,
+                  "fields": [
+                    {
+                      "expression": "`inicio`",
+                      "name": "inicio"
+                    },
+                    {
+                      "expression": "`status`",
+                      "name": "status"
+                    },
+                    {
+                      "expression": "`ambiente`",
+                      "name": "ambiente"
+                    },
+                    {
+                      "expression": "`gatilho`",
+                      "name": "gatilho"
+                    },
+                    {
+                      "expression": "`modo`",
+                      "name": "modo"
+                    },
+                    {
+                      "expression": "`competencias`",
+                      "name": "competencias"
+                    },
+                    {
+                      "expression": "`ufs`",
+                      "name": "ufs"
+                    },
+                    {
+                      "expression": "`duracao_min`",
+                      "name": "duracao_min"
+                    },
+                    {
+                      "expression": "`novas`",
+                      "name": "novas"
+                    },
+                    {
+                      "expression": "`republicadas`",
+                      "name": "republicadas"
+                    },
+                    {
+                      "expression": "`sem_mudanca`",
+                      "name": "sem_mudanca"
+                    },
+                    {
+                      "expression": "`linhas_gravadas`",
+                      "name": "linhas_gravadas"
+                    },
+                    {
+                      "expression": "`etapas_com_erro`",
+                      "name": "etapas_com_erro"
+                    },
+                    {
+                      "expression": "`erro`",
+                      "name": "erro"
+                    },
+                    {
+                      "expression": "`url_execucao`",
+                      "name": "url_execucao"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "encodings": {
+                "columns": [
+                  {
+                    "displayName": "inicio",
+                    "fieldName": "inicio"
+                  },
+                  {
+                    "displayName": "status",
+                    "fieldName": "status"
+                  },
+                  {
+                    "displayName": "ambiente",
+                    "fieldName": "ambiente"
+                  },
+                  {
+                    "displayName": "gatilho",
+                    "fieldName": "gatilho"
+                  },
+                  {
+                    "displayName": "modo",
+                    "fieldName": "modo"
+                  },
+                  {
+                    "displayName": "competencias",
+                    "fieldName": "competencias"
+                  },
+                  {
+                    "displayName": "ufs",
+                    "fieldName": "ufs"
+                  },
+                  {
+                    "displayName": "duracao_min",
+                    "fieldName": "duracao_min"
+                  },
+                  {
+                    "displayName": "novas",
+                    "fieldName": "novas"
+                  },
+                  {
+                    "displayName": "republicadas",
+                    "fieldName": "republicadas"
+                  },
+                  {
+                    "displayName": "sem_mudanca",
+                    "fieldName": "sem_mudanca"
+                  },
+                  {
+                    "displayName": "linhas_gravadas",
+                    "fieldName": "linhas_gravadas"
+                  },
+                  {
+                    "displayName": "etapas_com_erro",
+                    "fieldName": "etapas_com_erro"
+                  },
+                  {
+                    "displayName": "erro",
+                    "fieldName": "erro"
+                  },
+                  {
+                    "displayName": "url_execucao",
+                    "fieldName": "url_execucao"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Execuções da ingestão"
+              },
+              "version": 2,
+              "widgetType": "table"
+            }
+          }
+        },
+        {
+          "position": {
+            "height": 6,
+            "width": 12,
+            "x": 0,
+            "y": 10
+          },
+          "widget": {
+            "name": "tb_gov_arquivos",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_gov_arquivos",
+                  "disaggregated": true,
+                  "fields": [
+                    {
+                      "expression": "`registrado_em`",
+                      "name": "registrado_em"
+                    },
+                    {
+                      "expression": "`competencia`",
+                      "name": "competencia"
+                    },
+                    {
+                      "expression": "`uf`",
+                      "name": "uf"
+                    },
+                    {
+                      "expression": "`acao`",
+                      "name": "acao"
+                    },
+                    {
+                      "expression": "`versao`",
+                      "name": "versao"
+                    },
+                    {
+                      "expression": "`linhas`",
+                      "name": "linhas"
+                    },
+                    {
+                      "expression": "`linhas_versao_anterior`",
+                      "name": "linhas_versao_anterior"
+                    },
+                    {
+                      "expression": "`diferenca_linhas`",
+                      "name": "diferenca_linhas"
+                    },
+                    {
+                      "expression": "`run_id`",
+                      "name": "run_id"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "encodings": {
+                "columns": [
+                  {
+                    "displayName": "registrado_em",
+                    "fieldName": "registrado_em"
+                  },
+                  {
+                    "displayName": "competencia",
+                    "fieldName": "competencia"
+                  },
+                  {
+                    "displayName": "uf",
+                    "fieldName": "uf"
+                  },
+                  {
+                    "displayName": "acao",
+                    "fieldName": "acao"
+                  },
+                  {
+                    "displayName": "versao",
+                    "fieldName": "versao"
+                  },
+                  {
+                    "displayName": "linhas",
+                    "fieldName": "linhas"
+                  },
+                  {
+                    "displayName": "linhas_versao_anterior",
+                    "fieldName": "linhas_versao_anterior"
+                  },
+                  {
+                    "displayName": "diferenca_linhas",
+                    "fieldName": "diferenca_linhas"
+                  },
+                  {
+                    "displayName": "run_id",
+                    "fieldName": "run_id"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Arquivos gravados na landing"
+              },
+              "version": 2,
+              "widgetType": "table"
+            }
+          }
+        },
+        {
+          "position": {
+            "height": 7,
+            "width": 12,
+            "x": 0,
+            "y": 16
+          },
+          "widget": {
+            "name": "tb_gov_reconciliacao",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_gov_reconciliacao",
+                  "disaggregated": true,
+                  "fields": [
+                    {
+                      "expression": "`competencia`",
+                      "name": "competencia"
+                    },
+                    {
+                      "expression": "`situacao`",
+                      "name": "situacao"
+                    },
+                    {
+                      "expression": "`ufs_manifesto`",
+                      "name": "ufs_manifesto"
+                    },
+                    {
+                      "expression": "`linhas_manifesto`",
+                      "name": "linhas_manifesto"
+                    },
+                    {
+                      "expression": "`linhas_bronze`",
+                      "name": "linhas_bronze"
+                    },
+                    {
+                      "expression": "`linhas_silver`",
+                      "name": "linhas_silver"
+                    },
+                    {
+                      "expression": "`linhas_gold_detalhe`",
+                      "name": "linhas_gold_detalhe"
+                    },
+                    {
+                      "expression": "`linhas_gold_mercado`",
+                      "name": "linhas_gold_mercado"
+                    },
+                    {
+                      "expression": "`linhas_gold_perfil`",
+                      "name": "linhas_gold_perfil"
+                    },
+                    {
+                      "expression": "`chaves`",
+                      "name": "chaves"
+                    },
+                    {
+                      "expression": "`linhas_excedentes`",
+                      "name": "linhas_excedentes"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "encodings": {
+                "columns": [
+                  {
+                    "displayName": "competencia",
+                    "fieldName": "competencia"
+                  },
+                  {
+                    "displayName": "situacao",
+                    "fieldName": "situacao"
+                  },
+                  {
+                    "displayName": "ufs_manifesto",
+                    "fieldName": "ufs_manifesto"
+                  },
+                  {
+                    "displayName": "linhas_manifesto",
+                    "fieldName": "linhas_manifesto"
+                  },
+                  {
+                    "displayName": "linhas_bronze",
+                    "fieldName": "linhas_bronze"
+                  },
+                  {
+                    "displayName": "linhas_silver",
+                    "fieldName": "linhas_silver"
+                  },
+                  {
+                    "displayName": "linhas_gold_detalhe",
+                    "fieldName": "linhas_gold_detalhe"
+                  },
+                  {
+                    "displayName": "linhas_gold_mercado",
+                    "fieldName": "linhas_gold_mercado"
+                  },
+                  {
+                    "displayName": "linhas_gold_perfil",
+                    "fieldName": "linhas_gold_perfil"
+                  },
+                  {
+                    "displayName": "chaves",
+                    "fieldName": "chaves"
+                  },
+                  {
+                    "displayName": "linhas_excedentes",
+                    "fieldName": "linhas_excedentes"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Reconciliação entre camadas e unicidade da chave"
+              },
+              "version": 2,
+              "widgetType": "table"
+            }
+          }
+        },
+        {
+          "position": {
+            "height": 7,
+            "width": 12,
+            "x": 0,
+            "y": 23
+          },
+          "widget": {
+            "name": "tb_gov_expectations",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_gov_expectations",
+                  "disaggregated": true,
+                  "fields": [
+                    {
+                      "expression": "`execucao`",
+                      "name": "execucao"
+                    },
+                    {
+                      "expression": "`tabela`",
+                      "name": "tabela"
+                    },
+                    {
+                      "expression": "`regra`",
+                      "name": "regra"
+                    },
+                    {
+                      "expression": "`aprovados`",
+                      "name": "aprovados"
+                    },
+                    {
+                      "expression": "`com_falha`",
+                      "name": "com_falha"
+                    },
+                    {
+                      "expression": "`update_id`",
+                      "name": "update_id"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "encodings": {
+                "columns": [
+                  {
+                    "displayName": "execucao",
+                    "fieldName": "execucao"
+                  },
+                  {
+                    "displayName": "tabela",
+                    "fieldName": "tabela"
+                  },
+                  {
+                    "displayName": "regra",
+                    "fieldName": "regra"
+                  },
+                  {
+                    "displayName": "aprovados",
+                    "fieldName": "aprovados"
+                  },
+                  {
+                    "displayName": "com_falha",
+                    "fieldName": "com_falha"
+                  },
+                  {
+                    "displayName": "update_id",
+                    "fieldName": "update_id"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Expectations por execução do pipeline (30 dias)"
+              },
+              "version": 2,
+              "widgetType": "table"
+            }
+          }
+        }
+      ],
+      "layoutVersion": "GRID_V1",
+      "name": "governanca",
       "pageType": "PAGE_TYPE_CANVAS"
     },
     {
