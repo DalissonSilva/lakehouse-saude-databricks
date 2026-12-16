@@ -1,0 +1,2 @@
+# Conta os arquivos SQL na barra "Languages" do GitHub
+*.sql linguist-detectable=true
