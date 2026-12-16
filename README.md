@@ -101,12 +101,12 @@ Um catálogo por ambiente (`saude_dev`, `saude_prd`), criado pelo `infra/bootstr
 | `stage` | `execucoes_eventos`, `execucoes`, `icb_manifestos`, event log do pipeline | operação |
 | `stage` | `qualidade_chave_icb`, `qualidade_reconciliacao_icb` | competência (verificações de qualidade) |
 
-![Grafo do pipeline em prd: Auto Loader, bronze, silver e gold](docs/img/pipeline_dag.png)
+![Grafo do pipeline em prd: Auto Loader, bronze, silver, gold e verificações de chave e reconciliação](docs/img/pipeline_dag.png)
 
-A chave natural da silver tem 12 colunas: `competencia`, `cd_operadora`, `cd_municipio`, `tp_sexo`, `de_faixa_etaria`, `de_faixa_etaria_reaj`, `cd_plano`, `tp_vigencia_plano`, `tipo_vinculo`, `de_contratacao_plano`, `de_abrg_geografica_plano` e `de_segmentacao_plano`. Ela foi validada no histórico completo (66 competências, 28 UFs, zero duplicatas). Retirar qualquer coluna gera duplicata. O motivo de cada uma está documentado no próprio SQL.
+A chave natural da silver tem 12 colunas: `competencia`, `cd_operadora`, `cd_municipio`, `tp_sexo`, `de_faixa_etaria`, `de_faixa_etaria_reaj`, `cd_plano`, `tp_vigencia_plano`, `tipo_vinculo`, `de_contratacao_plano`, `de_abrg_geografica_plano` e `de_segmentacao_plano`. Ela foi validada no histórico completo (66 competências, 28 UFs, zero duplicatas). Retirar qualquer coluna gera duplicata. O motivo de cada uma está documentado no próprio SQL. A unicidade é verificada em toda atualização (`stage.qualidade_chave_icb`, ver Qualidade e reconciliação).
 
 > **No ambiente corporativo**
-> - **Separação por domínio:** fontes e domínios teriam pipelines e bundles próprios (por exemplo, um bundle da fonte ANS e um do domínio carteira), desacoplados por gatilho de atualização de tabela. Aqui tudo está num pipeline só por limite do Free.
+> - **Separação por fonte e por domínio:** num ambiente com várias fontes (ERP, RH, dados públicos), cada uma chega em horário diferente. Bronze e silver ficariam num pipeline (e bundle) **por fonte**, disparado pela chegada dos arquivos ou pelo horário daquela fonte. A gold ficaria num pipeline **por domínio**, disparado por um job com gatilho de atualização de tabela (`table_update`) sobre as silvers de que depende: o domínio só roda quando todas as suas fontes estiverem atualizadas, e uma fonte atrasada não segura as outras. As verificações seguiriam a mesma divisão: manifesto x bronze x silver no pipeline da fonte, e silver x gold no pipeline do domínio. Aqui tudo está num pipeline só por limite do Free (um pipeline ativo por tipo) e porque há uma única fonte.
 > - **Permissões:** acesso por grupo do diretório corporativo (AD/Entra ID), nunca por pessoa. Leitura da gold e do consumo para analistas, escrita só para a identidade do pipeline.
 > - **Dado sensível:** esta base é pública e agregada, sem CPF nem dado assistencial individual. Numa base interna, entrariam *row filters* e *column masks* do Unity Catalog nas colunas sensíveis.
 
@@ -131,13 +131,15 @@ A chave natural da silver tem 12 colunas: `competencia`, `cd_operadora`, `cd_mun
 - `stage.qualidade_reconciliacao_icb`: por competência, linhas do manifesto da extração, da bronze (nas versões dos manifestos vigentes), da silver, da gold detalhada e as linhas de origem somadas em cada fato agregado. Uma regra por par de camadas (`manifesto_bate_bronze`, `bronze_bate_silver`, `silver_bate_gold_*`), para o event log apontar onde a contagem quebrou.
 - A contagem do manifesto entra no pipeline por `stage.icb_manifestos` (Auto Loader sobre os `manifesto.json`), não por `read_files`: assim a reconciliação fica em `NO_OP` quando nada mudou.
 
+![Tabelas do pipeline na primeira execução de prd com as verificações: chave e reconciliação com recompute completo, demais tabelas sem alterações](docs/img/pipeline_verificacoes.png)
+
 A falha para o update e aparece no event log. Ela não desfaz as tabelas já atualizadas no mesmo update: é um controle que avisa, não uma barreira na frente da gold. A regra é não ajustar nenhuma regra para fazer número bater: diferença se investiga. O `verificacao_competencias.sql` continua como consulta de investigação: lista operadoras e planos de uma duplicata e lê o manifesto direto da landing.
 
 **Metric views:** o script de criação termina com uma conferência das medidas contra a silver, que precisa retornar zero linhas.
 
 > **No ambiente corporativo**
-> - **Alertas:** as métricas das expectations e o resultado da reconciliação, que ficam no event log e no esquema `stage`, alimentariam alertas automáticos (SQL alerts ou monitoramento da empresa), em vez de conferência manual.
-> - **Testes no CI:** testes unitários das transformações e verificação de contrato de esquema antes do merge.
+> - **Alerta de qualidade:** a falha de reconciliação ou de chave já interrompe o update. O aviso viria das notificações do próprio pipeline (`notifications` com `on-update-failure` e `on-flow-failure` no bundle), por e-mail para a lista do time, nunca para uma pessoa. Com o pipeline disparado por um job, as notificações do job também chegam a destinos de webhook (Teams/Slack). Detalhe importante: com `FAIL`, a linha divergente **não chega** a ser gravada em `stage.qualidade_reconciliacao_icb`. Um SQL Alert sobre essa tabela nunca dispararia. O alerta por consulta lê o event log (`failed_records` das expectations), e a tabela serve para a página de governança.
+> - **Testes unitários no CI (pytest):** as transformações sairiam das funções do pipeline para funções puras num módulo Python. Seriam testados, antes do merge: a leitura de competência, UF e versão do caminho do arquivo, o parsing do manifesto, a regra de versão vigente, a limpeza (trim, vazio vira nulo só fora da chave) e a validação do cabeçalho do extrator. Os testes rodariam com uma SparkSession local ou Databricks Connect, com DataFrames pequenos montados no próprio teste. Junto entraria um teste de contrato de esquema das tabelas consumidas pelo dashboard. Aqui o CI compila o Python e valida o bundle, e a qualidade dos dados é garantida em execução, pelas expectations.
 
 ## Governança e catálogo
 
@@ -221,7 +223,7 @@ ORDER BY ALL;
 Os datasets não têm catálogo no nome. `dataset_catalog: ${var.catalogo}` faz o mesmo arquivo ler dev ou prd. O layout é editado no UI, na cópia de dev, e trazido para o repositório com `bundle generate dashboard --resource`.
 
 > **No ambiente corporativo**
-> - **Metric views pelo CD:** seriam aplicadas por um job do bundle, com o CD aplicando em prd, sem passo manual. Aqui são aplicadas à mão, com a mesma regra de dev antes do merge e prd depois.
+> - **Camada semântica pelo CD:** as metric views (`consumo/`) e as views de custo (`custo/`) seriam tasks SQL de um job do bundle, executadas no SQL warehouse com o catálogo como parâmetro. O CD rodaria o job logo depois do `bundle deploy`, e a conferência do fim de cada script viraria a última task, que falha o job se retornar linhas. Nenhum passo SQL manual. Aqui são aplicadas à mão (mesma regra: dev antes do merge, prd depois), porque os scripts ainda têm uma seção por ambiente e a identidade do job precisaria de acesso às tabelas de sistema de billing. É a tarefa 2.3 do plano.
 > - **Permissões de leitura:** o dashboard e as metric views seriam compartilhados com grupos do AD. Com `embed_credentials: false`, cada pessoa só vê o que o Unity Catalog permite a ela.
 > - **Perguntas em linguagem natural:** a mesma camada semântica atenderia o Genie, porque as medidas ficam definidas uma vez só.
 
@@ -295,6 +297,13 @@ Medidos em prd em dezembro de 2026, competência 202610.
 | Ingestão mensal sem novidades | cerca de 13 min de carga e 51 min de verificação de republicações |
 | Pipeline sem mudança na origem | cerca de 1,2 min: as materialized views escolhem `NO_OP` (event log), sem reprocessar as camadas |
 | Carga do histórico completo em prd | 45 a 48 min |
+| Reconciliação em prd (15/12/2026) | 66 competências e 961.886.788 linhas na silver, iguais do manifesto aos fatos da gold. Chave de 12 colunas sem repetição |
+| Verificações de chave e reconciliação | cerca de 6 min quando chega competência nova (recálculo completo, as duas em paralelo). `NO_OP` sem dado novo |
+
+Completo x incremental, com o mesmo pipeline: carregar o histórico do zero levou de 45 a 48 min, e uma execução sem mudança na origem leva cerca de 1,2 min. O Auto Loader só lê arquivo novo, e as materialized views sem dado novo escolhem `NO_OP`. O tempo de uma competência nova entrando de forma incremental ainda não foi medido: será registrado na próxima publicação da ANS.
+
+> **No ambiente corporativo**
+> - **Benchmark contínuo:** a duração e o custo de cada execução, por tabela, sairiam do event log e de `custo_execucao_pipeline` para um painel de desempenho. Cada execução seria comparada com a sua linha de base (rotina, competência nova, republicação, full refresh), com alerta quando uma tabela trocar de incremental para `COMPLETE_RECOMPUTE` sem mudança de código.
 
 ## Custo
 
@@ -316,7 +325,8 @@ Os tipos de custo (DBU, armazenamento, operações, rede, serviços gerenciados)
 
 > **No ambiente corporativo**
 > - **Duas faturas:** com compute clássico, o `system.billing` (DBU) se junta ao Cost and Usage Report da AWS (EC2, EBS, S3, NAT) pelas mesmas tags de centro de custo, domínio e ambiente.
-> - **Rateio e controle:** `custom_tags` nos recursos, *budget policies* no serverless, orçamento na conta com alerta SQL sobre `custo_mensal`.
+> - **Rateio e controle:** `custom_tags` nos recursos e *budget policies* no serverless.
+> - **Alerta de FinOps:** orçamento no console da conta Databricks, com aviso ao atingir 80% e 100%. Junto, um SQL Alert agendado sobre `custo_plataforma.custo_mensal` e `projecao_mensal`: dispara quando o mês corrente ou a projeção passa de um limite cadastrado em `parametros`, ou quando uma execução do pipeline custa muito acima da mediana (`custo_execucao_pipeline`). O destino é um webhook do canal de FinOps.
 > - **Preço negociado:** o custo real usa o desconto do contrato; o preço de lista serve para comparar cenários.
 > - **Acesso:** o dashboard de custo fica restrito ao grupo do AD de FinOps e da plataforma.
 
@@ -334,3 +344,4 @@ Este é o segundo projeto com os mesmos dados. O primeiro, [datalake-dashboard-a
 | Médico e odonto | Somados | Cobertura no grão, nunca somada |
 | Regra dos indicadores | No código de cada gráfico | Metric view única, com dono e revisão obrigatória |
 | Governança | Histórico de cargas simulado | Controle real de execuções e event log do pipeline |
+| Conferência | Manual, quando lembrada | Chave e reconciliação dentro do pipeline: número que não bate falha a atualização |
