@@ -53,6 +53,7 @@ jobs:
     env:
       DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
       DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+      BUNDLE_VAR_sp_prd: ${{ vars.SP_PRD_APPLICATION_ID }}   # application id do SP (não é segredo)
     steps:
       - uses: actions/checkout@v5
 
@@ -64,6 +65,15 @@ jobs:
         run: python -m py_compile extracao/*.py consumo/*.py src/pipeline/bronze/*.py src/pipeline/controle/*.py
 
       - uses: databricks/setup-cli@v1.31.0   # mesma versão da CLI local (ver README, Como rodar)
+
+      # var.sp_prd vazio deixaria o pipeline de prd sem run_as.
+      - name: SP de prd configurado
+        run: |
+          if [ -z "$BUNDLE_VAR_sp_prd" ]; then
+            echo "Variável de repositório SP_PRD_APPLICATION_ID ausente (application id de sp-lakehouse-prd)."
+            echo "Settings > Secrets and variables > Actions > Variables > New repository variable."
+            exit 1
+          fi
 
       - name: Bundle válido em dev
         run: databricks bundle validate -t dev

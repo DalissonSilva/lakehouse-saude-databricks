@@ -156,3 +156,47 @@ def test_sem_conferencia_aplica_e_certifica():
     w = _w()
     mv.aplicar(w, "wh", "saude_prd", conferir=False)
     assert len(w.statement_execution.comandos) == 4
+
+
+# ------------------------------------------------------------------ owner (grupo dono da regra)
+
+GRUPO = "grp_lakehouse_engenharia"
+
+
+def test_owner_vai_para_o_grupo_entre_o_replace_e_a_certificacao():
+    w = _w()
+    relatorio = mv.aplicar(w, "wh", "saude_prd", owner=GRUPO)
+    cmds = w.statement_execution.comandos
+    assert len(cmds) == 7
+    assert cmds[0].split("\n")[3] == "CREATE OR REPLACE VIEW saude_prd.consumo_carteira.mercado"
+    assert cmds[1] == f"ALTER VIEW saude_prd.consumo_carteira.mercado OWNER TO `{GRUPO}`"
+    assert cmds[2] == mv.certificar("saude_prd.consumo_carteira.mercado")
+    assert cmds[4] == f"ALTER VIEW saude_prd.consumo_carteira.perfil OWNER TO `{GRUPO}`"
+    assert f"owner {GRUPO}, certificada" in relatorio[2]
+
+
+def test_sem_owner_nao_transfere():
+    w = _w()
+    mv.aplicar(w, "wh", "saude_dev")
+    assert not any("OWNER TO" in c for c in w.statement_execution.comandos)
+
+
+@pytest.mark.parametrize("owner", ["1fcaefc9-30bb-4e70-b32e-a780cac6bdb7", "grp_x`; DROP VIEW y; --",
+                                   "", "GRP_LAKEHOUSE", "pessoa@empresa.com"])
+def test_owner_so_aceita_grupo(owner):
+    with pytest.raises(ValueError, match="grupo inválido"):
+        mv.transferir("saude_prd.consumo_carteira.mercado", owner)
+
+
+def test_prd_sempre_transfere_para_o_grupo_dono():
+    assert mv.owner_das_views("saude_prd") == mv.GRUPO_DONO == GRUPO
+
+
+def test_dev_so_transfere_quando_pedido():
+    assert mv.owner_das_views("saude_dev") is None
+    assert mv.owner_das_views("saude_dev", transferir_fora_de_prd=True) == GRUPO
+
+
+def test_grupo_invalido_falha_antes_de_aplicar():
+    with pytest.raises(ValueError, match="grupo inválido"):
+        mv.owner_das_views("saude_prd", "sp-lakehouse-prd")

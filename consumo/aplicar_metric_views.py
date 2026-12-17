@@ -13,8 +13,9 @@ extenso no SQL de propósito: nome relativo dependeria do catálogo de quem cons
 
 Ordem:
   1. CREATE OR REPLACE de cada metric view (rodar de novo só redefine as views)
-  2. certificação de cada view, logo depois do replace (ver abaixo)
-  3. conferencia.sql: medidas x silver por competência. Qualquer linha = falha (exit 1)
+  2. owner da view para o grupo dono da regra (ver Governança)
+  3. certificação de cada view, logo depois do replace (ver abaixo)
+  4. conferencia.sql: medidas x silver por competência. Qualquer linha = falha (exit 1)
 
 Certificação: o CREATE OR REPLACE remove a tag de sistema system.certification_status
 (validado em saude_dev em 17/12/2026: owner e tags herdadas do esquema ficam, o selo sai).
@@ -42,9 +43,15 @@ warehouse serverless atende).
 
 Governança: a regra de cada medida pertence ao owner da metric view no Unity Catalog. Só o
 owner (ou quem tem MANAGE) recria a view. Mudança passa por PR com aprovação do owner
-(CODEOWNERS). No Free o owner é quem cria (o PAT do CD). No corporativo, transferir para o
-grupo da área e rodar o CD como service principal com MANAGE:
-  ALTER VIEW saude_prd.consumo_carteira.mercado OWNER TO `grp_owner_carteira`;
+(CODEOWNERS). Em prd o owner é o grupo grp_lakehouse_engenharia, e não quem implanta: o
+script transfere com ALTER VIEW ... OWNER TO logo depois do replace. O replace já mantém o
+owner; a transferência deixa o estado declarado no código e cobre a primeira execução e uma
+view recriada do zero. Grupo e não service principal: quem não é admin só transfere view
+para um grupo do qual faz parte (PERMISSION_DENIED, visto em saude_dev em 17/12/2026), e
+qualquer membro do grupo recria a view. O grupo, como owner, precisa de SELECT na gold.
+Quem aplica (o PAT do CD) recria uma view que não é dele por ter MANAGE no esquema, pelo
+grp_lakehouse_engenharia (infra/grupos_e_permissoes.sql). Fora de prd, só com
+--transferir-owner. No corporativo, o owner seria o grupo da área.
 
 Consulta: medidas sempre com MEASURE(), dimensões no GROUP BY.
   SELECT competencia, regiao, MEASURE(beneficiarios_ativos)
@@ -64,6 +71,9 @@ CONFERENCIA = "conferencia"
 ESQUEMA = "consumo_carteira"
 CATALOGO_OFICIAL = "saude_prd"                    # único com selo por padrão
 CERTIFICACAO = "ALTER VIEW {view} SET TAGS ('system.certification_status' = 'certified')"
+TRANSFERENCIA = "ALTER VIEW {view} OWNER TO `{owner}`"
+GRUPO_DONO = "grp_lakehouse_engenharia"            # owner das metric views (infra/grupos_e_permissoes.sql)
+GRUPO_VALIDO = re.compile(r"grp_[a-z0-9_]+")       # entra no SQL por texto: só o formato esperado
 MARCADOR = "{{catalogo}}"
 WAREHOUSE_PADRAO = "Serverless Starter Warehouse"   # o mesmo do lookup no databricks.yml
 CATALOGO_VALIDO = re.compile(r"saude_[a-z]+")       # entra no SQL por texto: só o formato esperado
@@ -83,6 +93,21 @@ def renderizar(nome: str, catalogo: str, pasta: Path = PASTA) -> str:
 def certificar(view: str) -> str:
     """Comando que devolve o selo de certificado à view recriada pelo CREATE OR REPLACE."""
     return CERTIFICACAO.format(view=view)
+
+
+def transferir(view: str, owner: str) -> str:
+    """Comando que passa a view para o grupo dono da regra."""
+    if not GRUPO_VALIDO.fullmatch(owner):
+        raise ValueError(f"grupo inválido: {owner!r} (esperado grp_<nome>)")
+    return TRANSFERENCIA.format(view=view, owner=owner)
+
+
+def owner_das_views(catalogo: str, grupo: str = GRUPO_DONO, transferir_fora_de_prd: bool = False) -> str | None:
+    """Grupo que fica com as views, ou None. Em prd sempre; falha antes de tocar qualquer view."""
+    if catalogo != CATALOGO_OFICIAL and not transferir_fora_de_prd:
+        return None
+    transferir("validacao", grupo)          # formato inválido levanta ValueError aqui
+    return grupo
 
 
 def executar(w, warehouse_id: str, sql: str, timeout_s: int = 900):
@@ -113,18 +138,23 @@ def resolver_warehouse(w, nome: str) -> str:
 
 
 def aplicar(w, warehouse_id: str, catalogo: str, conferir: bool = True,
-            certificar_fora_de_prd: bool = False) -> list[str]:
-    """Aplica as metric views e roda a conferência. Devolve o relatório; divergência = SystemExit."""
+            certificar_fora_de_prd: bool = False, owner: str | None = None) -> list[str]:
+    """Aplica as metric views e roda a conferência. Devolve o relatório; divergência = SystemExit.
+
+    owner: grupo que fica com as views (None = não transfere).
+    """
     relatorio = [f"## metric views · {catalogo}", ""]
     com_selo = catalogo == CATALOGO_OFICIAL or certificar_fora_de_prd
     for nome in METRIC_VIEWS:
         inicio = time.monotonic()
         view = f"{catalogo}.{ESQUEMA}.{nome}"
         executar(w, warehouse_id, renderizar(nome, catalogo))
+        if owner:
+            executar(w, warehouse_id, transferir(view, owner))
         if com_selo:
             executar(w, warehouse_id, certificar(view))
-        relatorio.append(f"- `{view}` aplicada{' e certificada' if com_selo else ''} "
-                         f"({time.monotonic() - inicio:.0f}s)")
+        feito = ["aplicada"] + ([f"owner {owner}"] if owner else []) + (["certificada"] if com_selo else [])
+        relatorio.append(f"- `{view}` {', '.join(feito)} ({time.monotonic() - inicio:.0f}s)")
 
     if not conferir:
         relatorio.append("- conferência com a silver: pulada (--sem-conferencia)")
@@ -159,14 +189,18 @@ def main() -> None:
     p.add_argument("--perfil", help="perfil do CLI (local). No GitHub, HOST e TOKEN vêm do ambiente")
     p.add_argument("--certificar", action="store_true",
                    help=f"reaplica o selo de certificado também fora de {CATALOGO_OFICIAL}")
+    p.add_argument("--owner-grupo", default=GRUPO_DONO, help="grupo dono das metric views")
+    p.add_argument("--transferir-owner", action="store_true",
+                   help=f"passa as views para o grupo dono também fora de {CATALOGO_OFICIAL}")
     p.add_argument("--sem-conferencia", action="store_true", help="só aplica, sem conferir com a silver")
     a = p.parse_args()
 
     from databricks.sdk import WorkspaceClient
 
     w = WorkspaceClient(profile=a.perfil) if a.perfil else WorkspaceClient()
+    owner = owner_das_views(a.catalogo, a.owner_grupo, a.transferir_owner)
     relatorio = aplicar(w, resolver_warehouse(w, a.warehouse), a.catalogo, conferir=not a.sem_conferencia,
-                       certificar_fora_de_prd=a.certificar)
+                       certificar_fora_de_prd=a.certificar, owner=owner)
     resumo(relatorio)
 
 

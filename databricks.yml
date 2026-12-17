@@ -21,6 +21,15 @@ variables:
     description: SQL warehouse dos dashboards, resolvido pelo nome (sem id no repositório)
     lookup:
       warehouse: Serverless Starter Warehouse
+  sp_prd:
+    description: >-
+      Application id do service principal sp-lakehouse-prd, identidade de execução do
+      pipeline de prd. Não é segredo, mas é id: fica fora do repositório.
+      No GitHub, vem da variável de repositório SP_PRD_APPLICATION_ID (BUNDLE_VAR_sp_prd);
+      local, de --var="sp_prd=<id>" ou BUNDLE_VAR_sp_prd. Vazio por padrão para dev e hml
+      não dependerem dele; em prd, CI e CD falham se estiver vazio. Não é resolvido por lookup
+      porque o lookup usa a API SCIM, fora do escopo do token do CD.
+    default: ""
 
 # O host do workspace não fica no repositório: vem do perfil do CLI (local)
 # ou da variável DATABRICKS_HOST (GitHub Actions).
@@ -48,10 +57,35 @@ targets:
     mode: production
     workspace:
       # Caminho fixo na pasta de quem implanta, que só ele pode alterar. No Free, a CLI
-      # local e o CD usam o mesmo usuário (PAT): uma única cópia de prd. Num workspace
-      # pago, o deploy rodaria como service principal (run_as) e o caminho seria o dele.
+      # local e o CD usam o mesmo usuário (PAT): uma única cópia de prd. No corporativo, o
+      # CD autenticaria como o service principal (OAuth ou OIDC) e o caminho seria o dele.
       # O nome vem por interpolação: nenhum e-mail no repositório.
       root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}
+    # O pipeline de prd roda como o service principal, e não como uma pessoa, qualquer que
+    # seja quem implanta. Quem implanta precisa do papel "Service principal: User" no SP (dado
+    # ao grp_lakehouse_engenharia). O SP não tem segredo: não autentica, só é identidade de
+    # execução. Owner do pipeline continua sendo quem implanta: passar para o SP (IS_OWNER)
+    # exige admin do workspace e do metastore. Declarado no recurso e não no target: run_as de
+    # target restringe quais recursos outra identidade pode implantar (dashboards não entram).
+    resources:
+      pipelines:
+        lakehouse_saude:
+          run_as:
+            service_principal_name: ${var.sp_prd}
+    # Gestão por grupo, nunca por pessoa: pipeline, dashboards e pasta do bundle de prd.
+    # A segunda linha é a identidade que implanta (o usuário do CD), por interpolação e não
+    # por nome: a CLI pede que ela esteja declarada e a pasta do bundle já lhe dá CAN_MANAGE.
+    # Sem ela, o validate avisa (recomendação e warning da pasta). Nenhum e-mail no repositório.
+    permissions:
+      - level: CAN_MANAGE
+        group_name: grp_lakehouse_engenharia
+      - level: CAN_MANAGE
+        user_name: ${workspace.current_user.userName}
+      # O pipeline roda como o SP e lê o código na pasta do bundle, que fica na home de quem
+      # implanta: sem leitura, LIBRARY_FILE_NOT_FOUND (visto em dev em 17/12/2026). CAN_VIEW
+      # vira leitura na pasta do bundle e visualização no pipeline e nos dashboards.
+      - level: CAN_VIEW
+        group_name: grp_lakehouse_sp_prd
     variables:
       catalogo: saude_prd
       competencia_inicial: "202105"   # histórico completo

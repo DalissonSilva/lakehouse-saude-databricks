@@ -197,10 +197,12 @@ Um target `hml` está declarado no bundle e não é implantado. No Free, ele dup
 
 ![Execuções de CI e CD no GitHub Actions](docs/img/ci_cd.png)
 
-**Segredos:** host e token ficam nos *environments* `dev` e `prd` do GitHub. O repositório não guarda id de workspace, de warehouse nem e-mail. O caminho de prd usa interpolação do usuário, e o warehouse do dashboard é resolvido por `lookup` do nome.
+**Identidade de prd:** o pipeline de prd roda como o *service principal* `sp-lakehouse-prd` (`run_as`), e não como uma pessoa. O SP não tem segredo: não autentica, só é identidade de execução. As metric views pertencem ao grupo `grp_lakehouse_engenharia`: o CD passa o owner para ele a cada aplicação, porque quem não é admin do metastore só transfere view para um grupo do qual faz parte. Pessoas recebem acesso por grupo: `grp_lakehouse_engenharia` gerencia, `grp_consumo_carteira_leitores` lê o painel e as metric views, e `grp_lakehouse_sp_prd` concentra os privilégios do SP. GRANTs em `infra/grupos_e_permissoes.sql`; passos da UI, validação em dev e migração em [docs/identidade_prd.md](docs/identidade_prd.md).
+
+**Segredos:** host e token ficam nos *environments* `dev` e `prd` do GitHub. O repositório não guarda id de workspace, de warehouse, de service principal nem e-mail. O caminho de prd usa interpolação do usuário, o warehouse é resolvido por `lookup` do nome e o application id do SP vem da variável de repositório `SP_PRD_APPLICATION_ID` (não é segredo; o lookup de SP usaria a API SCIM, fora do escopo do token).
 
 > **No ambiente corporativo**
-> - **Quem implanta em prd** é um *service principal* (identidade técnica), configurado no bundle com `run_as`. O CD autentica por OAuth máquina a máquina ou por federação OIDC do GitHub, sem token pessoal. Aqui o CD usa o token pessoal do autor, porque o Free tem um único usuário.
+> - **Quem implanta em prd** também é o *service principal*: o CD autentica por OAuth máquina a máquina ou por federação OIDC do GitHub, sem token pessoal, e o SP passa a ser dono também dos dashboards. Aqui o pipeline já roda como o SP e as views são de um grupo, mas o CD continua com o token do autor para não criar mais um segredo num projeto de uma pessoa só, e sem admin de metastore o SP não pode ser owner.
 > - **Workspaces separados por ambiente**, com cada catálogo vinculado só ao seu workspace (*workspace-catalog binding*). Aqui os ambientes são catálogos no mesmo workspace.
 > - **Homologação entre dev e prd:** o target `hml` já está declarado no bundle para isso.
 > - **Aprovações obrigatórias:** *branch protection* na `main` com revisão de outra pessoa e CI verde exigidos, CODEOWNERS por pasta e aprovação manual (*required reviewers*) no environment de prd antes do deploy.
@@ -236,8 +238,8 @@ ORDER BY ALL;
 Os datasets não têm catálogo no nome. `dataset_catalog: ${var.catalogo}` faz o mesmo arquivo ler dev ou prd. O layout é editado no UI, na cópia de dev, e trazido para o repositório com `bundle generate dashboard --resource`.
 
 > **No ambiente corporativo**
-> - **Camada semântica pelo CD:** as metric views já são aplicadas pelo CD em prd. O mesmo caminho atenderia as views de custo (`custo/`), que aqui continuam manuais porque a identidade do CD precisaria de acesso às tabelas de sistema de billing. Com service principal, o CD aplicaria como owner técnico e transferiria o objeto para o grupo da área.
-> - **Permissões de leitura:** o dashboard e as metric views seriam compartilhados com grupos do AD. Com `embed_credentials: false`, cada pessoa só vê o que o Unity Catalog permite a ela.
+> - **Camada semântica pelo CD:** as metric views já são aplicadas pelo CD em prd. O mesmo caminho atenderia as views de custo (`custo/`), que aqui continuam manuais porque a identidade do CD precisaria de acesso às tabelas de sistema de billing. O owner das views já é um grupo (a engenharia); no corporativo, seria o grupo da área de negócio.
+> - **Permissões de leitura:** aqui o painel e as metric views já são lidos por grupo (`grp_consumo_carteira_leitores`); no corporativo, o grupo viria do AD. Com `embed_credentials: false`, cada pessoa só vê o que o Unity Catalog permite a ela.
 > - **Perguntas em linguagem natural:** a mesma camada semântica atenderia o Genie, porque as medidas ficam definidas uma vez só.
 
 ## Como rodar
@@ -249,11 +251,12 @@ Pré-requisitos:
 
 1. **Unity Catalog:** rode `infra/bootstrap.sql` para criar os catálogos, esquemas e volumes dos dois ambientes. É idempotente.
 2. **Segredos:** crie os environments `dev` e `prd` no GitHub, cada um com `DATABRICKS_HOST` e `DATABRICKS_TOKEN`.
-3. **Primeira carga em dev:** em Actions → ingestao-ans → Run workflow, escolha o ambiente `dev`, as UFs e as competências.
-4. **Pipeline em dev:** `databricks bundle deploy -t dev` e `databricks bundle run -t dev lakehouse_saude`.
-5. **Conferência:** o próprio pipeline verifica chave e reconciliação e falha se algo não bater. Para ver os números, consulte `saude_dev.stage.qualidade_reconciliacao_icb` e `saude_dev.stage.qualidade_chave_icb`.
-6. **Metric views:** `python consumo/aplicar_metric_views.py --catalogo saude_dev --perfil <seu perfil do CLI>`. Aplica as duas views e falha se a conferência com a silver retornar linhas. Em prd, quem roda é o CD.
-7. **Produção:** faça o merge na `main`. O CD implanta o bundle em prd. Para a ingestão agendada em prd, crie as variáveis `AMBIENTE_AGENDADO=prd` e `UFS_AGENDADAS`.
+3. **Identidade de prd:** crie o service principal e os grupos, cadastre o application id na variável de repositório `SP_PRD_APPLICATION_ID` e rode `infra/grupos_e_permissoes.sql`, seguindo [docs/identidade_prd.md](docs/identidade_prd.md).
+4. **Primeira carga em dev:** em Actions → ingestao-ans → Run workflow, escolha o ambiente `dev`, as UFs e as competências.
+5. **Pipeline em dev:** `databricks bundle deploy -t dev` e `databricks bundle run -t dev lakehouse_saude`.
+6. **Conferência:** o próprio pipeline verifica chave e reconciliação e falha se algo não bater. Para ver os números, consulte `saude_dev.stage.qualidade_reconciliacao_icb` e `saude_dev.stage.qualidade_chave_icb`.
+7. **Metric views:** `python consumo/aplicar_metric_views.py --catalogo saude_dev --perfil <seu perfil do CLI>`. Aplica as duas views e falha se a conferência com a silver retornar linhas. Em prd, quem roda é o CD.
+8. **Produção:** faça o merge na `main`. O CD implanta o bundle em prd. Para a ingestão agendada em prd, crie as variáveis `AMBIENTE_AGENDADO=prd` e `UFS_AGENDADAS`.
 
 Para rodar os scripts SQL manuais (verificação e custo) a partir da `main`, use um *Git folder* do Databricks apontando para este repositório, só para leitura: faça *Pull* antes de usar e nunca faça commit por ele. Mudanças continuam indo por PR.
 
@@ -269,11 +272,11 @@ consumo/             metric views (templates) e o script que as aplica; em prd, 
 custo/               views de custo da plataforma (aplicadas fora do bundle)
 docs/                governança, custo, dicionário da ANS, diagramas e prints (img/)
 extracao/            extrator da ANS e controle de execuções
-infra/               bootstrap do Unity Catalog
+infra/               bootstrap do Unity Catalog e grupos e permissões
 resources/           pipeline e dashboards (bundle)
 src/pipeline/        bronze · silver · gold · controle · qualidade
 src/dashboards/      dashboards AI/BI: carteira e custo (.lvdash.json)
-tests/              pytest do extrator, do controle e das metric views (CI)
+tests/               pytest do extrator, do controle, das metric views e da identidade de prd (CI)
 databricks.yml       bundle, variáveis e targets dev, hml, prd
 pytest.ini · requirements-dev.txt   configuração e dependências dos testes
 verificacao_competencias.sql   investigação manual de reconciliação e chave
@@ -292,8 +295,10 @@ verificacao_competencias.sql   investigação manual de reconciliação e chave
 | Cobertura no grão dos fatos | médico-hospitalar e odontológico são mercados diferentes e não se somam | igual |
 | Metric views como camada semântica | medidas definidas uma vez. Variação, participação e HHI ficam no dashboard porque dependem do recorte | igual, servindo também o Genie e outras ferramentas de BI |
 | Um único pipeline | limite do Free: um pipeline ativo por tipo | pipelines e bundles separados por fonte e por domínio |
-| Prd só pelo CD | a máquina local nunca implanta em prd | igual, com *service principal* e aprovação obrigatória |
-| Nenhum identificador de ambiente no repositório | host e token em environments, caminho por interpolação, warehouse por lookup, catálogo por variável | igual, com autenticação OAuth ou OIDC no lugar do token |
+| Prd só pelo CD | a máquina local nunca implanta em prd | igual, com o CD autenticado como *service principal* e aprovação obrigatória |
+| Prd não depende de uma pessoa | o pipeline roda como *service principal* (sem segredo para vazar ou expirar) e as metric views são de um grupo | o SP também é owner do pipeline e dos dashboards, e as views são do grupo da área |
+| Permissão por grupo, nunca por pessoa | engenharia gerencia, leitores consomem, o SP recebe privilégios por um grupo só dele | grupos do AD sincronizados por SCIM |
+| Nenhum identificador de ambiente no repositório | host e token em environments, caminho por interpolação, warehouse por lookup, SP por variável do GitHub, catálogo por variável | igual, com autenticação OAuth ou OIDC no lugar do token |
 | Só serverless | único compute do Free | serverless ou compute clássico com *cluster policies*, escolhido por custo e carga |
 
 ## Números

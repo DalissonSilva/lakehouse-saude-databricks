@@ -15,9 +15,10 @@ resources:
       dataset_schema: consumo_carteira
       # Quem abre usa a própria permissão no Unity Catalog, não a de quem publicou.
       embed_credentials: false
-      # Owner do painel: quem implanta (no corporativo, o service principal do CD) fica com
-      # CAN_MANAGE. Os demais só visualizam: ajuste de layout passa pela cópia de dev e por PR.
-      # No corporativo, trocar "users" pelo grupo do AD de quem consome o painel.
+      # Owner do painel: quem implanta (o CD). A engenharia gerencia por grupo (permissions do
+      # target prd) e quem consome só visualiza, por grupo e nunca por pessoa. Ajuste de layout
+      # passa pela cópia de dev e por PR. Ver infra/grupos_e_permissoes.sql.
+      # No corporativo, o grupo viria do AD.
       permissions:
         - level: CAN_READ
-          group_name: users
+          group_name: grp_consumo_carteira_leitores
