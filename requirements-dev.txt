@@ -1,0 +1,4 @@
+# Dependências dos testes (CI e local). O pipeline roda no Databricks e não usa este arquivo.
+databricks-sdk>=0.72
+pytest>=8
+pyyaml>=6

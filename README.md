@@ -137,9 +137,11 @@ A falha para o update e aparece no event log. Ela não desfaz as tabelas já atu
 
 **Metric views:** o script de criação termina com uma conferência das medidas contra a silver, que precisa retornar zero linhas.
 
+**Testes unitários (pytest, no CI):** `tests/` cobre o extrator (cabeçalho e linhas do CSV, versões com manifesto na landing, carga sem duplicar) e o controle de execuções (formato do evento, falha ao registrar não derruba a ingestão). Nenhum teste fala com o Databricks ou com a ANS: o `WorkspaceClient` é substituído por dublês em `tests/conftest.py`. Rodar local: `pip install -r requirements-dev.txt` e `python -m pytest`.
+
 > **No ambiente corporativo**
 > - **Alerta de qualidade:** a falha de reconciliação ou de chave já interrompe o update. O aviso viria das notificações do próprio pipeline (`notifications` com `on-update-failure` e `on-flow-failure` no bundle), por e-mail para a lista do time, nunca para uma pessoa. Com o pipeline disparado por um job, as notificações do job também chegam a destinos de webhook (Teams/Slack). Detalhe importante: com `FAIL`, a linha divergente **não chega** a ser gravada em `stage.qualidade_reconciliacao_icb`. Um SQL Alert sobre essa tabela nunca dispararia. O alerta por consulta lê o event log (`failed_records` das expectations), e a tabela serve para a página de governança.
-> - **Testes unitários no CI (pytest):** as transformações sairiam das funções do pipeline para funções puras num módulo Python. Seriam testados, antes do merge: a leitura de competência, UF e versão do caminho do arquivo, o parsing do manifesto, a regra de versão vigente, a limpeza (trim, vazio vira nulo só fora da chave) e a validação do cabeçalho do extrator. Os testes rodariam com uma SparkSession local ou Databricks Connect, com DataFrames pequenos montados no próprio teste. Junto entraria um teste de contrato de esquema das tabelas consumidas pelo dashboard. Aqui o CI compila o Python e valida o bundle, e a qualidade dos dados é garantida em execução, pelas expectations.
+> - **Testes das transformações do pipeline:** as transformações sairiam das funções do pipeline para funções puras num módulo Python. Seriam testados, antes do merge: a leitura de competência, UF e versão do caminho do arquivo, o parsing do manifesto, a regra de versão vigente e a limpeza (trim, vazio vira nulo só fora da chave), com uma SparkSession local ou Databricks Connect e DataFrames pequenos montados no próprio teste. Junto entraria um teste de contrato de esquema das tabelas consumidas pelo dashboard. Aqui o pytest cobre o código que roda fora do pipeline (extrator e controle), e a qualidade dos dados do pipeline é garantida em execução, pelas expectations.
 
 ## Governança e catálogo
 
@@ -189,7 +191,7 @@ Um target `hml` está declarado no bundle e não é implantado. No Free, ele dup
 6. CD implanta em prd. O pipeline de prd é disparado e a verificação roda com `saude_prd`.
 
 **Workflows:**
-- `ci.yml`: em todo PR, compila o Python e valida o bundle em dev e prd.
+- `ci.yml`: em todo PR, roda o pytest (sem secrets), compila o Python e valida o bundle em dev e prd.
 - `cd.yml`: em push na `main` que altere `databricks.yml`, `resources/**` ou `src/**`, valida e implanta em prd, com concorrência serializada.
 - `ingestao-ans.yml`: agendada nos dias 3 a 12. Ambiente e UFs vêm de variáveis do repositório, e só a `main` grava em prd.
 
@@ -271,7 +273,9 @@ infra/               bootstrap do Unity Catalog
 resources/           pipeline e dashboards (bundle)
 src/pipeline/        bronze · silver · gold · controle · qualidade
 src/dashboards/      dashboards AI/BI: carteira e custo (.lvdash.json)
+tests/              pytest do extrator e do controle de execuções (CI)
 databricks.yml       bundle, variáveis e targets dev, hml, prd
+pytest.ini · requirements-dev.txt   configuração e dependências dos testes
 verificacao_competencias.sql   investigação manual de reconciliação e chave
 ```
 

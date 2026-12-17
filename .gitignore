@@ -10,3 +10,7 @@ __pycache__/
 
 # Databricks bundle
 .databricks/
+
+# Testes
+.pytest_cache/
+pytest.xml
