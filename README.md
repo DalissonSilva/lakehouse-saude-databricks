@@ -2,9 +2,9 @@
 
 Lakehouse de ponta a ponta sobre o **consolidado de beneficiários da ANS**: todas as operadoras de planos de saúde do país, 27 UFs mais a UF não identificada (XX), mensal desde 05/2021. Foi construído no **Databricks Free Edition** com Unity Catalog, Spark Declarative Pipelines, metric views, dashboard AI/BI e Asset Bundles, e é entregue por **PR → CI → CD** no GitHub Actions.
 
-O objetivo é mostrar, num projeto público e reproduzível, as mesmas práticas de uma plataforma corporativa: landing imutável, camadas com responsabilidade clara, chave natural validada, reconciliação entre camadas, ambientes separados, deploy de produção só pelo CD e uma camada semântica única para o consumo.
+O objetivo é mostrar, num projeto público e reproduzível, as mesmas práticas de uma plataforma corporativa: landing imutável, camadas com responsabilidade clara, chave natural validada, reconciliação entre camadas, ambientes separados, deploy de produção só pelo CD, testes no CI, uma camada semântica única para o consumo e produção rodando como *service principal*, com acesso sempre por grupo.
 
-O Free Edition impõe restrições: um workspace, um pipeline ativo, só serverless e autenticação por token pessoal. Por isso, cada seção traz um bloco **No ambiente corporativo**, que diz o que foi feito aqui, por que foi feito assim e como ficaria numa plataforma de produção.
+O Free Edition impõe restrições: um workspace, um pipeline ativo, só serverless, sem console de conta e sem admin de metastore. Por isso, cada seção traz um bloco **No ambiente corporativo**, que diz o que foi feito aqui, por que foi feito assim e como ficaria numa plataforma de produção.
 
 ![Dashboard Carteira de beneficiários (ANS), página Visão geral](docs/img/dashboard_visao_geral.png)
 
@@ -35,10 +35,10 @@ Nos dados da ANS isso aparece em erros concretos, que este projeto trata na pró
 - **Carteiras que não se somam:** o consolidado mistura planos médico-hospitalares e exclusivamente odontológicos. Somar os dois conta o mesmo beneficiário duas vezes e mistura mercados diferentes. A cobertura faz parte do grão dos fatos e é filtro obrigatório no consumo.
 - **Republicação da origem:** a ANS republica arquivos já publicados. Sem controle de versão, o mesmo mês muda de valor sem explicação. A landing guarda todas as versões e a silver usa a vigente.
 
-A resposta é **uma regra, um dono**: cada indicador é definido uma vez, numa metric view versionada no repositório, com nome, descrição e formato. Dashboard, Genie e SQL consomem a mesma definição. A regra tem dono: o owner do objeto no Unity Catalog é quem pode alterá-la, e o `CODEOWNERS` exige a aprovação dele em todo PR que toca consumo, gold ou painel. As áreas consomem, não redefinem.
+A resposta é **uma regra, um dono**: cada indicador é definido uma vez, numa metric view versionada no repositório, com nome, descrição e formato. Dashboard, Genie e SQL consomem a mesma definição. A regra tem dono, e o dono é um grupo, não uma pessoa: as metric views pertencem a `grp_lakehouse_engenharia` no Unity Catalog, só quem é do grupo pode alterá-las, e o `CODEOWNERS` exige aprovação em todo PR que toca consumo, gold ou painel. As áreas consomem, não redefinem.
 
 > **No ambiente corporativo**
-> - O dono da regra é o grupo da área de negócio (grupo do AD), não uma pessoa, e a aprovação do CODEOWNERS é obrigatória na branch protection.
+> - O dono da regra é o grupo da área de negócio (grupo do AD) no lugar do grupo da engenharia, e a aprovação do CODEOWNERS é obrigatória na branch protection.
 > - A mesma camada semântica alimenta os painéis de todas as áreas: divergência de número vira PR na regra, não planilha paralela.
 
 ## Perguntas de negócio
@@ -107,7 +107,7 @@ A chave natural da silver tem 12 colunas: `competencia`, `cd_operadora`, `cd_mun
 
 > **No ambiente corporativo**
 > - **Separação por fonte e por domínio:** num ambiente com várias fontes (ERP, RH, dados públicos), cada uma chega em horário diferente. Bronze e silver ficariam num pipeline (e bundle) **por fonte**, disparado pela chegada dos arquivos ou pelo horário daquela fonte. A gold ficaria num pipeline **por domínio**, disparado por um job com gatilho de atualização de tabela (`table_update`) sobre as silvers de que depende: o domínio só roda quando todas as suas fontes estiverem atualizadas, e uma fonte atrasada não segura as outras. As verificações seguiriam a mesma divisão: manifesto x bronze x silver no pipeline da fonte, e silver x gold no pipeline do domínio. Aqui tudo está num pipeline só por limite do Free (um pipeline ativo por tipo) e porque há uma única fonte.
-> - **Permissões:** acesso por grupo do diretório corporativo (AD/Entra ID), nunca por pessoa. Leitura da gold e do consumo para analistas, escrita só para a identidade do pipeline.
+> - **Permissões:** aqui já é por grupo, e a escrita nas camadas já é só da identidade do pipeline (o *service principal*, ver Identidade e acesso). No corporativo, os grupos viriam do diretório (AD/Entra ID), com leitura da gold e do consumo para analistas.
 > - **Dado sensível:** esta base é pública e agregada, sem CPF nem dado assistencial individual. Numa base interna, entrariam *row filters* e *column masks* do Unity Catalog nas colunas sensíveis.
 
 ## Qualidade e reconciliação
@@ -137,7 +137,7 @@ A falha para o update e aparece no event log. Ela não desfaz as tabelas já atu
 
 **Metric views:** a aplicação termina com uma conferência das medidas contra a silver, que precisa retornar zero linhas. Qualquer linha falha a aplicação, inclusive no CD.
 
-**Testes unitários (pytest, no CI):** `tests/` cobre o extrator (cabeçalho e linhas do CSV, versões com manifesto na landing, carga sem duplicar), o controle de execuções (formato do evento, falha ao registrar não derruba a ingestão) e as metric views (template sem catálogo fixo, um comando por arquivo, toda dimensão e medida documentada, conferência usando medidas que existem, ordem e falha da aplicação). Nenhum teste fala com o Databricks ou com a ANS: o `WorkspaceClient` é substituído por dublês em `tests/conftest.py`. Rodar local: `pip install -r requirements-dev.txt` e `python -m pytest`.
+**Testes unitários (pytest, no CI):** `tests/` cobre o extrator (cabeçalho e linhas do CSV, versões com manifesto na landing, carga sem duplicar), o controle de execuções (formato do evento, falha ao registrar não derruba a ingestão) as metric views (template sem catálogo fixo, um comando por arquivo, toda dimensão e medida documentada, conferência usando medidas que existem, ordem da aplicação: replace, owner do grupo, certificação, conferência) e a identidade de prd (`run_as` do SP só em prd, nenhum id no repositório, nenhuma permissão por pessoa, GRANT só para grupo). São 67 testes; o placar sai no resumo do CI. Nenhum teste fala com o Databricks ou com a ANS: o `WorkspaceClient` é substituído por dublês em `tests/conftest.py`. Rodar local: `pip install -r requirements-dev.txt` e `python -m pytest`.
 
 > **No ambiente corporativo**
 > - **Alerta de qualidade:** a falha de reconciliação ou de chave já interrompe o update. O aviso viria das notificações do próprio pipeline (`notifications` com `on-update-failure` e `on-flow-failure` no bundle), por e-mail para a lista do time, nunca para uma pessoa. Com o pipeline disparado por um job, as notificações do job também chegam a destinos de webhook (Teams/Slack). Detalhe importante: com `FAIL`, a linha divergente **não chega** a ser gravada em `stage.qualidade_reconciliacao_icb`. Um SQL Alert sobre essa tabela nunca dispararia. O alerta por consulta lê o event log (`failed_records` das expectations), e a tabela serve para a página de governança.
@@ -149,8 +149,8 @@ Os ativos de prd estão publicados no **Descobrir** do Databricks, no domínio *
 
 - **Governed tags nos schemas:** `camada` (landing a consumo, e controle), `sensibilidade` e `dominio`. As tabelas herdam a tag do schema.
 - **Domínio só com prd:** dev e o schema de controle `stage` ficam fora, para que quem chega pelo Descobrir encontre só a fonte oficial.
-- **Certificação:** as metric views e os fatos e dimensões que as alimentam. Dimensões transitórias e o fato legado ficam sem selo e levam a tag `transitorio = sim`.
-- **Dono da regra:** CODEOWNERS nas pastas de consumo, gold e dashboard, mais os contatos do domínio. Toda mudança de indicador passa pelo owner.
+- **Certificação:** as metric views (reaplicada pelo CD a cada aplicação, porque o `CREATE OR REPLACE` remove o selo) e os fatos e dimensões que as alimentam. Dimensões transitórias e o fato legado ficam sem selo e levam a tag `transitorio = sim`.
+- **Dono da regra:** as metric views pertencem ao grupo `grp_lakehouse_engenharia`, com CODEOWNERS nas pastas de consumo, gold e dashboard e os contatos do domínio. Toda mudança de indicador passa pelo owner.
 
 ![Domínio Saúde suplementar no Descobrir, com painel, metric views e tabelas certificadas](docs/img/dominio_descobrir.png)
 
@@ -191,18 +191,33 @@ Um target `hml` está declarado no bundle e não é implantado. No Free, ele dup
 6. CD implanta em prd. O pipeline de prd é disparado e a verificação roda com `saude_prd`.
 
 **Workflows:**
-- `ci.yml`: em todo PR, roda o pytest (sem secrets), compila o Python e valida o bundle em dev e prd.
-- `cd.yml`: em push na `main` que altere `databricks.yml`, `resources/**`, `src/**` ou `consumo/**`, valida e implanta em prd, com concorrência serializada. Quando `consumo/` muda (ou no disparo manual), um segundo job reaplica as metric views em `saude_prd` e confere com a silver.
+- `ci.yml`: em todo PR, roda o pytest (sem secrets, placar no resumo do run), compila o Python, confere que o application id do SP está configurado e valida o bundle em dev e prd.
+- `cd.yml`: em push na `main` que altere `databricks.yml`, `resources/**`, `src/**` ou `consumo/**`, valida e implanta em prd, com concorrência serializada. Quando `consumo/` muda (ou no disparo manual), um segundo job reaplica as metric views em `saude_prd`, passa o owner para o grupo, recertifica e confere com a silver: divergência falha o CD.
 - `ingestao-ans.yml`: agendada nos dias 3 a 12. Ambiente e UFs vêm de variáveis do repositório, e só a `main` grava em prd.
 
 ![Execuções de CI e CD no GitHub Actions](docs/img/ci_cd.png)
 
-**Identidade de prd:** o pipeline de prd roda como o *service principal* `sp-lakehouse-prd` (`run_as`), e não como uma pessoa. O SP não tem segredo: não autentica, só é identidade de execução. As metric views pertencem ao grupo `grp_lakehouse_engenharia`: o CD passa o owner para ele a cada aplicação, porque quem não é admin do metastore só transfere view para um grupo do qual faz parte. Pessoas recebem acesso por grupo: `grp_lakehouse_engenharia` gerencia, `grp_consumo_carteira_leitores` lê o painel e as metric views, e `grp_lakehouse_sp_prd` concentra os privilégios do SP. GRANTs em `infra/grupos_e_permissoes.sql`; passos da UI, validação em dev e migração em [docs/identidade_prd.md](docs/identidade_prd.md).
+### Identidade e acesso
+
+Produção não depende de uma pessoa: o pipeline de prd roda como o *service principal* `sp-lakehouse-prd`, e o acesso de pessoas é sempre por grupo.
+
+| Identidade | O que faz |
+|---|---|
+| `sp-lakehouse-prd` | `run_as` do pipeline de prd. Não tem segredo: não autentica, então não há token para vazar ou expirar. As tabelas que o pipeline publica passam a ser dele |
+| `grp_lakehouse_sp_prd` | só o SP. Recebe os privilégios do pipeline em `saude_prd` e leitura da pasta do bundle, onde está o código que o pipeline executa. Trocar de SP é trocar o membro |
+| `grp_lakehouse_engenharia` | owner das metric views, leitura de todo `saude_prd`, CAN_MANAGE no que o bundle implanta e papel de uso do SP para implantar o pipeline como ele |
+| `grp_consumo_carteira_leitores` | lê o painel da carteira e as metric views |
+
+- **Owner das metric views é um grupo:** o CD passa o owner para `grp_lakehouse_engenharia` a cada aplicação. Grupo e não o SP porque quem não é admin do metastore só transfere uma view para um grupo do qual faz parte (testado em dev).
+- **O que continua com quem implanta:** o owner do pipeline (passar para o SP exige admin do workspace e do metastore) e os dashboards (o dono de um dashboard AI/BI é quem publica). Catálogos, esquemas e volumes ficam com o admin do bootstrap.
+- **Efeito de ligar o `run_as`:** a primeira atualização como o SP não é full refresh (a bronze não relê a landing, o checkpoint fica), mas recalcula uma vez todas as materialized views, que passam a ser do SP. Em prd levou 1min56s. É um efeito único da troca de identidade.
+- GRANTs em `infra/grupos_e_permissoes.sql`; passos da UI, validação em dev e migração em [docs/identidade_prd.md](docs/identidade_prd.md).
 
 **Segredos:** host e token ficam nos *environments* `dev` e `prd` do GitHub. O repositório não guarda id de workspace, de warehouse, de service principal nem e-mail. O caminho de prd usa interpolação do usuário, o warehouse é resolvido por `lookup` do nome e o application id do SP vem da variável de repositório `SP_PRD_APPLICATION_ID` (não é segredo; o lookup de SP usaria a API SCIM, fora do escopo do token).
 
 > **No ambiente corporativo**
-> - **Quem implanta em prd** também é o *service principal*: o CD autentica por OAuth máquina a máquina ou por federação OIDC do GitHub, sem token pessoal, e o SP passa a ser dono também dos dashboards. Aqui o pipeline já roda como o SP e as views são de um grupo, mas o CD continua com o token do autor para não criar mais um segredo num projeto de uma pessoa só, e sem admin de metastore o SP não pode ser owner.
+> - **Quem implanta em prd** também é o *service principal*: o CD autentica por OAuth máquina a máquina ou por federação OIDC do GitHub, sem token pessoal. Com admin de metastore, o SP também é owner do pipeline e dos dashboards, e as metric views ficam com o grupo da área de negócio. Aqui o CD continua com o token do autor para não criar mais um segredo num projeto de uma pessoa só.
+> - **Grupos e service principals** vêm do console de conta ou do Entra ID por SCIM, não da UI do workspace.
 > - **Workspaces separados por ambiente**, com cada catálogo vinculado só ao seu workspace (*workspace-catalog binding*). Aqui os ambientes são catálogos no mesmo workspace.
 > - **Homologação entre dev e prd:** o target `hml` já está declarado no bundle para isso.
 > - **Aprovações obrigatórias:** *branch protection* na `main` com revisão de outra pessoa e CI verde exigidos, CODEOWNERS por pasta e aprovação manual (*required reviewers*) no environment de prd antes do deploy.
@@ -210,7 +225,7 @@ Um target `hml` está declarado no bundle e não é implantado. No Free, ele dup
 
 ## Consumo
 
-**Metric views** (`consumo/metric_views/`, esquema `consumo_carteira`). Definem uma vez as medidas e dimensões usadas pelo dashboard e pelo SQL ad hoc. Cada arquivo é um template com `{{catalogo}}`: uma definição só para dev e prd. `consumo/aplicar_metric_views.py` troca o catálogo, aplica no SQL warehouse, reaplica o selo de certificado (o `CREATE OR REPLACE` o remove; só em prd, como manda a governança) e roda a conferência com a silver. Em prd quem aplica é o CD.
+**Metric views** (`consumo/metric_views/`, esquema `consumo_carteira`). Definem uma vez as medidas e dimensões usadas pelo dashboard e pelo SQL ad hoc. Cada arquivo é um template com `{{catalogo}}`: uma definição só para dev e prd. `consumo/aplicar_metric_views.py` troca o catálogo, aplica no SQL warehouse, passa o owner para `grp_lakehouse_engenharia`, reaplica o selo de certificado (o `CREATE OR REPLACE` o remove) e roda a conferência com a silver. Owner e selo são sempre aplicados em prd; em dev, só com `--transferir-owner` e `--certificar`. Em prd quem aplica é o CD.
 
 | Metric view | Fonte | Dimensões | Medidas |
 |---|---|---|---|
@@ -256,7 +271,7 @@ Pré-requisitos:
 5. **Pipeline em dev:** `databricks bundle deploy -t dev` e `databricks bundle run -t dev lakehouse_saude`.
 6. **Conferência:** o próprio pipeline verifica chave e reconciliação e falha se algo não bater. Para ver os números, consulte `saude_dev.stage.qualidade_reconciliacao_icb` e `saude_dev.stage.qualidade_chave_icb`.
 7. **Metric views:** `python consumo/aplicar_metric_views.py --catalogo saude_dev --perfil <seu perfil do CLI>`. Aplica as duas views e falha se a conferência com a silver retornar linhas. Em prd, quem roda é o CD.
-8. **Produção:** faça o merge na `main`. O CD implanta o bundle em prd. Para a ingestão agendada em prd, crie as variáveis `AMBIENTE_AGENDADO=prd` e `UFS_AGENDADAS`.
+8. **Produção:** faça o merge na `main`. O CD implanta o bundle em prd. Na primeira vez com o `run_as` do SP, dispare a atualização do pipeline à mão (normal, sem full refresh): ela recalcula as materialized views uma vez. Para a ingestão agendada em prd, crie as variáveis `AMBIENTE_AGENDADO=prd` e `UFS_AGENDADAS`.
 
 Para rodar os scripts SQL manuais (verificação e custo) a partir da `main`, use um *Git folder* do Databricks apontando para este repositório, só para leitura: faça *Pull* antes de usar e nunca faça commit por ele. Mudanças continuam indo por PR.
 
@@ -298,6 +313,8 @@ verificacao_competencias.sql   investigação manual de reconciliação e chave
 | Prd só pelo CD | a máquina local nunca implanta em prd | igual, com o CD autenticado como *service principal* e aprovação obrigatória |
 | Prd não depende de uma pessoa | o pipeline roda como *service principal* (sem segredo para vazar ou expirar) e as metric views são de um grupo | o SP também é owner do pipeline e dos dashboards, e as views são do grupo da área |
 | Permissão por grupo, nunca por pessoa | engenharia gerencia, leitores consomem, o SP recebe privilégios por um grupo só dele | grupos do AD sincronizados por SCIM |
+| Owner das metric views é um grupo | a regra não fica presa a uma pessoa e qualquer membro do grupo recria e certifica a view; sem admin de metastore, só se transfere view para grupo do qual se faz parte | grupo da área de negócio |
+| Testes no CI, sem acesso ao Databricks | extrator, controle, metric views e identidade testados com dublês; o PR não depende de credencial para provar a lógica | igual, mais testes das transformações com Spark local ou Databricks Connect |
 | Nenhum identificador de ambiente no repositório | host e token em environments, caminho por interpolação, warehouse por lookup, SP por variável do GitHub, catálogo por variável | igual, com autenticação OAuth ou OIDC no lugar do token |
 | Só serverless | único compute do Free | serverless ou compute clássico com *cluster policies*, escolhido por custo e carga |
 
@@ -318,6 +335,8 @@ Medidos em prd em dezembro de 2026, competência 202610.
 | Pipeline sem mudança na origem | cerca de 1,2 min: as materialized views escolhem `NO_OP` (event log), sem reprocessar as camadas |
 | Carga do histórico completo em prd | 45 a 48 min |
 | Reconciliação em prd (15/12/2026) | 66 competências e 961.886.788 linhas na silver, iguais do manifesto aos fatos da gold. Chave de 12 colunas sem repetição |
+| Primeira atualização com `run_as` do SP em prd (17/12/2026) | 1min56s, sem erro: materialized views recalculadas uma vez, bronze sem releitura (em dev, 158.204.536 linhas reescritas na silver em 57 s) |
+| Testes no CI | 67 (pytest), sem acesso ao Databricks nem à ANS |
 | Verificações de chave e reconciliação | cerca de 6 min quando chega competência nova (recálculo completo, as duas em paralelo). `NO_OP` sem dado novo |
 
 Completo x incremental, com o mesmo pipeline: carregar o histórico do zero levou de 45 a 48 min, e uma execução sem mudança na origem leva cerca de 1,2 min. O Auto Loader só lê arquivo novo, e as materialized views sem dado novo escolhem `NO_OP`. O tempo de uma competência nova entrando de forma incremental ainda não foi medido: será registrado na próxima publicação da ANS.
@@ -365,3 +384,5 @@ Este é o segundo projeto com os mesmos dados. O primeiro, [datalake-dashboard-a
 | Regra dos indicadores | No código de cada gráfico | Metric view única, com dono e revisão obrigatória |
 | Governança | Histórico de cargas simulado | Página de governança com execuções reais da ingestão, arquivos carregados, reconciliação e expectations do event log |
 | Conferência | Manual, quando lembrada | Chave e reconciliação dentro do pipeline: número que não bate falha a atualização |
+| Testes | Nenhum | 67 testes no CI a cada PR |
+| Identidade e acesso | Usuário pessoal em tudo | Pipeline de prd como *service principal* sem segredo, metric views de um grupo e acesso sempre por grupo |
