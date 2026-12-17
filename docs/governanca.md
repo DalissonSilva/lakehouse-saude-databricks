@@ -113,8 +113,12 @@ Referência: [Domains (Databricks)](https://docs.databricks.com/aws/en/uc-semant
 
 ## 5. Certificação
 
-Só em prd, pelo Catalog Explorer, no ativo → **Certificado**
-(tag de sistema `system.certification_status = certified`). Em dev nada é oficial.
+Só em prd (tag de sistema `system.certification_status = certified`). Em dev nada é oficial.
+
+- **Metric views:** pelo código. O `CREATE OR REPLACE` remove o selo, então
+  `consumo/aplicar_metric_views.py` reaplica com `ALTER VIEW ... SET TAGS` logo depois de
+  recriar cada view. Em prd isso roda no CD; em dev só com `--certificar`.
+- **Fatos e dimensões da gold:** pelo Catalog Explorer, no ativo → **Certificado**.
 
 | Certificado | Por quê |
 |---|---|
