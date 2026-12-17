@@ -87,6 +87,20 @@ def sha256(caminho: Path) -> str:
     return h.hexdigest()
 
 
+def validar_csv(caminho: Path, rotulo: str) -> int:
+    """Confere o cabeçalho e conta as linhas de dados. Em fluxo, linha a linha, sem
+    carregar o arquivo na memória. Layout diferente ou arquivo vazio derrubam o run
+    ANTES de qualquer upload."""
+    with open(caminho, encoding="utf-8-sig") as f:
+        cabecalho = f.readline().rstrip("\r\n").split(";")
+        linhas = sum(1 for _ in f)
+    if cabecalho != COLUNAS_ICB:
+        raise SystemExit(f"{rotulo}: cabeçalho diferente do esperado: {cabecalho}")
+    if linhas == 0:
+        raise SystemExit(f"{rotulo}: arquivo sem linhas de dados")
+    return linhas
+
+
 # ---------------------------------------------------------- Databricks (destino)
 
 def existe(w: WorkspaceClient, caminho: str) -> bool:
@@ -153,14 +167,7 @@ def carregar_versao(w: WorkspaceClient, catalogo: str, comp: str, uf: str, versa
             z.extract(nome_csv, tmp)
         csv_local = Path(tmp) / nome_csv
 
-        # Validação em fluxo: linha a linha, sem carregar o arquivo na memória
-        with open(csv_local, encoding="utf-8-sig") as f:
-            cabecalho = f.readline().rstrip("\r\n").split(";")
-            linhas = sum(1 for _ in f)
-        if cabecalho != COLUNAS_ICB:
-            raise SystemExit(f"{comp}/{uf}: cabeçalho diferente do esperado: {cabecalho}")
-        if linhas == 0:
-            raise SystemExit(f"{comp}/{uf}: arquivo sem linhas de dados")
+        linhas = validar_csv(csv_local, f"{comp}/{uf}")
 
         # Pasta sem manifesto nunca foi consumida: sobrescrever o CSV é seguro
         with open(csv_local, "rb") as f:
