@@ -142,6 +142,14 @@ Toda mudança em indicador, regra da gold ou painel passa pelo owner. Isso é ga
 - **contatos técnico e de negócio** do domínio no Descobrir;
 - **descrição, comentários e formatos** nas metric views (YAML 1.1) e nas colunas da silver e da gold.
 
+## Identidade e permissões
+
+O pipeline de prd roda como o service principal `sp-lakehouse-prd` e as metric views pertencem ao
+grupo `grp_lakehouse_engenharia`. O acesso de pessoas é por grupo: `grp_lakehouse_engenharia`
+gerencia, `grp_consumo_carteira_leitores` lê o painel e as metric views, e `grp_lakehouse_sp_prd`
+concentra os privilégios do SP. GRANTs em `infra/grupos_e_permissoes.sql`; passos da UI e os
+limites do Free em `docs/identidade_prd.md`.
+
 ## Pontos de atenção
 
 - Esses passos não são implantados pelo CD. Ao recriar um catálogo, refazer a partir deste documento.
@@ -154,5 +162,6 @@ Toda mudança em indicador, regra da gold ou painel passa pelo owner. Isso é ga
   e não pela UI.
 - `sensibilidade = restrito` dispara política: row filter, column mask e acesso por grupo do AD.
 - Contatos do domínio e certificação ficam com o owner de negócio, por grupo do AD, e não com quem desenvolve.
+- Grupos e service principals vêm do console de conta ou do Entra ID por SCIM, e não da UI do workspace.
 - Workspaces separados por ambiente: o domínio fica só no workspace de prd e a duplicidade com dev
   não existe.
