@@ -135,13 +135,13 @@ A chave natural da silver tem 12 colunas: `competencia`, `cd_operadora`, `cd_mun
 
 A falha para o update e aparece no event log. Ela não desfaz as tabelas já atualizadas no mesmo update: é um controle que avisa, não uma barreira na frente da gold. A regra é não ajustar nenhuma regra para fazer número bater: diferença se investiga. O `verificacao_competencias.sql` continua como consulta de investigação: lista operadoras e planos de uma duplicata e lê o manifesto direto da landing.
 
-**Metric views:** o script de criação termina com uma conferência das medidas contra a silver, que precisa retornar zero linhas.
+**Metric views:** a aplicação termina com uma conferência das medidas contra a silver, que precisa retornar zero linhas. Qualquer linha falha a aplicação, inclusive no CD.
 
-**Testes unitários (pytest, no CI):** `tests/` cobre o extrator (cabeçalho e linhas do CSV, versões com manifesto na landing, carga sem duplicar) e o controle de execuções (formato do evento, falha ao registrar não derruba a ingestão). Nenhum teste fala com o Databricks ou com a ANS: o `WorkspaceClient` é substituído por dublês em `tests/conftest.py`. Rodar local: `pip install -r requirements-dev.txt` e `python -m pytest`.
+**Testes unitários (pytest, no CI):** `tests/` cobre o extrator (cabeçalho e linhas do CSV, versões com manifesto na landing, carga sem duplicar), o controle de execuções (formato do evento, falha ao registrar não derruba a ingestão) e as metric views (template sem catálogo fixo, um comando por arquivo, toda dimensão e medida documentada, conferência usando medidas que existem, ordem e falha da aplicação). Nenhum teste fala com o Databricks ou com a ANS: o `WorkspaceClient` é substituído por dublês em `tests/conftest.py`. Rodar local: `pip install -r requirements-dev.txt` e `python -m pytest`.
 
 > **No ambiente corporativo**
 > - **Alerta de qualidade:** a falha de reconciliação ou de chave já interrompe o update. O aviso viria das notificações do próprio pipeline (`notifications` com `on-update-failure` e `on-flow-failure` no bundle), por e-mail para a lista do time, nunca para uma pessoa. Com o pipeline disparado por um job, as notificações do job também chegam a destinos de webhook (Teams/Slack). Detalhe importante: com `FAIL`, a linha divergente **não chega** a ser gravada em `stage.qualidade_reconciliacao_icb`. Um SQL Alert sobre essa tabela nunca dispararia. O alerta por consulta lê o event log (`failed_records` das expectations), e a tabela serve para a página de governança.
-> - **Testes das transformações do pipeline:** as transformações sairiam das funções do pipeline para funções puras num módulo Python. Seriam testados, antes do merge: a leitura de competência, UF e versão do caminho do arquivo, o parsing do manifesto, a regra de versão vigente e a limpeza (trim, vazio vira nulo só fora da chave), com uma SparkSession local ou Databricks Connect e DataFrames pequenos montados no próprio teste. Junto entraria um teste de contrato de esquema das tabelas consumidas pelo dashboard. Aqui o pytest cobre o código que roda fora do pipeline (extrator e controle), e a qualidade dos dados do pipeline é garantida em execução, pelas expectations.
+> - **Testes das transformações do pipeline:** as transformações sairiam das funções do pipeline para funções puras num módulo Python. Seriam testados, antes do merge: a leitura de competência, UF e versão do caminho do arquivo, o parsing do manifesto, a regra de versão vigente e a limpeza (trim, vazio vira nulo só fora da chave), com uma SparkSession local ou Databricks Connect e DataFrames pequenos montados no próprio teste. Junto entraria um teste de contrato de esquema das tabelas consumidas pelo dashboard. Aqui o pytest cobre o código que roda fora do pipeline (extrator, controle e metric views), e a qualidade dos dados do pipeline é garantida em execução, pelas expectations.
 
 ## Governança e catálogo
 
@@ -192,7 +192,7 @@ Um target `hml` está declarado no bundle e não é implantado. No Free, ele dup
 
 **Workflows:**
 - `ci.yml`: em todo PR, roda o pytest (sem secrets), compila o Python e valida o bundle em dev e prd.
-- `cd.yml`: em push na `main` que altere `databricks.yml`, `resources/**` ou `src/**`, valida e implanta em prd, com concorrência serializada.
+- `cd.yml`: em push na `main` que altere `databricks.yml`, `resources/**`, `src/**` ou `consumo/**`, valida e implanta em prd, com concorrência serializada. Quando `consumo/` muda (ou no disparo manual), um segundo job reaplica as metric views em `saude_prd` e confere com a silver.
 - `ingestao-ans.yml`: agendada nos dias 3 a 12. Ambiente e UFs vêm de variáveis do repositório, e só a `main` grava em prd.
 
 ![Execuções de CI e CD no GitHub Actions](docs/img/ci_cd.png)
@@ -208,7 +208,7 @@ Um target `hml` está declarado no bundle e não é implantado. No Free, ele dup
 
 ## Consumo
 
-**Metric views** (`consumo/metric_views_carteira.sql`, esquema `consumo_carteira`). Definem uma vez as medidas e dimensões usadas pelo dashboard e pelo SQL ad hoc.
+**Metric views** (`consumo/metric_views/`, esquema `consumo_carteira`). Definem uma vez as medidas e dimensões usadas pelo dashboard e pelo SQL ad hoc. Cada arquivo é um template com `{{catalogo}}`: uma definição só para dev e prd. `consumo/aplicar_metric_views.py` troca o catálogo, aplica no SQL warehouse, reaplica o selo de certificado (o `CREATE OR REPLACE` o remove; só em prd, como manda a governança) e roda a conferência com a silver. Em prd quem aplica é o CD.
 
 | Metric view | Fonte | Dimensões | Medidas |
 |---|---|---|---|
@@ -236,7 +236,7 @@ ORDER BY ALL;
 Os datasets não têm catálogo no nome. `dataset_catalog: ${var.catalogo}` faz o mesmo arquivo ler dev ou prd. O layout é editado no UI, na cópia de dev, e trazido para o repositório com `bundle generate dashboard --resource`.
 
 > **No ambiente corporativo**
-> - **Camada semântica pelo CD:** as metric views (`consumo/`) e as views de custo (`custo/`) seriam tasks SQL de um job do bundle, executadas no SQL warehouse com o catálogo como parâmetro. O CD rodaria o job logo depois do `bundle deploy`, e a conferência do fim de cada script viraria a última task, que falha o job se retornar linhas. Nenhum passo SQL manual. Aqui são aplicadas à mão (mesma regra: dev antes do merge, prd depois), porque os scripts ainda têm uma seção por ambiente e a identidade do job precisaria de acesso às tabelas de sistema de billing. É a tarefa 2.3 do plano.
+> - **Camada semântica pelo CD:** as metric views já são aplicadas pelo CD em prd. O mesmo caminho atenderia as views de custo (`custo/`), que aqui continuam manuais porque a identidade do CD precisaria de acesso às tabelas de sistema de billing. Com service principal, o CD aplicaria como owner técnico e transferiria o objeto para o grupo da área.
 > - **Permissões de leitura:** o dashboard e as metric views seriam compartilhados com grupos do AD. Com `embed_credentials: false`, cada pessoa só vê o que o Unity Catalog permite a ela.
 > - **Perguntas em linguagem natural:** a mesma camada semântica atenderia o Genie, porque as medidas ficam definidas uma vez só.
 
@@ -252,10 +252,10 @@ Pré-requisitos:
 3. **Primeira carga em dev:** em Actions → ingestao-ans → Run workflow, escolha o ambiente `dev`, as UFs e as competências.
 4. **Pipeline em dev:** `databricks bundle deploy -t dev` e `databricks bundle run -t dev lakehouse_saude`.
 5. **Conferência:** o próprio pipeline verifica chave e reconciliação e falha se algo não bater. Para ver os números, consulte `saude_dev.stage.qualidade_reconciliacao_icb` e `saude_dev.stage.qualidade_chave_icb`.
-6. **Metric views:** rode a seção dev de `consumo/metric_views_carteira.sql` e a conferência do fim do arquivo.
+6. **Metric views:** `python consumo/aplicar_metric_views.py --catalogo saude_dev --perfil <seu perfil do CLI>`. Aplica as duas views e falha se a conferência com a silver retornar linhas. Em prd, quem roda é o CD.
 7. **Produção:** faça o merge na `main`. O CD implanta o bundle em prd. Para a ingestão agendada em prd, crie as variáveis `AMBIENTE_AGENDADO=prd` e `UFS_AGENDADAS`.
 
-Para rodar os scripts manuais (verificação e metric views) a partir da `main`, use um *Git folder* do Databricks apontando para este repositório, só para leitura: faça *Pull* antes de usar e nunca faça commit por ele. Mudanças continuam indo por PR.
+Para rodar os scripts SQL manuais (verificação e custo) a partir da `main`, use um *Git folder* do Databricks apontando para este repositório, só para leitura: faça *Pull* antes de usar e nunca faça commit por ele. Mudanças continuam indo por PR.
 
 > **No ambiente corporativo**
 > - **Bootstrap pela plataforma:** catálogos, esquemas, volumes e permissões viriam por infraestrutura como código (Terraform), mantida pelo time de plataforma.
@@ -265,7 +265,7 @@ Para rodar os scripts manuais (verificação e metric views) a partir da `main`,
 
 ```
 .github/workflows/   ci.yml · cd.yml · ingestao-ans.yml
-consumo/             metric views (aplicadas fora do bundle)
+consumo/             metric views (templates) e o script que as aplica; em prd, pelo CD
 custo/               views de custo da plataforma (aplicadas fora do bundle)
 docs/                governança, custo, dicionário da ANS, diagramas e prints (img/)
 extracao/            extrator da ANS e controle de execuções
@@ -273,7 +273,7 @@ infra/               bootstrap do Unity Catalog
 resources/           pipeline e dashboards (bundle)
 src/pipeline/        bronze · silver · gold · controle · qualidade
 src/dashboards/      dashboards AI/BI: carteira e custo (.lvdash.json)
-tests/              pytest do extrator e do controle de execuções (CI)
+tests/              pytest do extrator, do controle e das metric views (CI)
 databricks.yml       bundle, variáveis e targets dev, hml, prd
 pytest.ini · requirements-dev.txt   configuração e dependências dos testes
 verificacao_competencias.sql   investigação manual de reconciliação e chave

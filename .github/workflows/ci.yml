@@ -61,7 +61,7 @@ jobs:
           python-version: "3.12"
 
       - name: Python compila
-        run: python -m py_compile extracao/*.py src/pipeline/bronze/*.py src/pipeline/controle/*.py
+        run: python -m py_compile extracao/*.py consumo/*.py src/pipeline/bronze/*.py src/pipeline/controle/*.py
 
       - uses: databricks/setup-cli@v1.31.0   # mesma versão da CLI local (ver README, Como rodar)
 
