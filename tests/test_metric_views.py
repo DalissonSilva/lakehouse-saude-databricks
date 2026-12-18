@@ -200,3 +200,12 @@ def test_dev_so_transfere_quando_pedido():
 def test_grupo_invalido_falha_antes_de_aplicar():
     with pytest.raises(ValueError, match="grupo inválido"):
         mv.owner_das_views("saude_prd", "sp-lakehouse-prd")
+
+
+def test_resumo_so_vai_para_o_github_quando_pedido(tmp_path, monkeypatch, capsys):
+    mv.resumo(["## sem destino"])                     # fixture do conftest: sem GITHUB_STEP_SUMMARY
+    assert "sem destino" in capsys.readouterr().out
+    destino = tmp_path / "resumo.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(destino))
+    mv.resumo(["## com destino"])
+    assert destino.read_text(encoding="utf-8") == "## com destino\n"

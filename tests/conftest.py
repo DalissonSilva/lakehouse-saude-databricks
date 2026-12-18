@@ -42,3 +42,10 @@ def workspace():
     def criar(arquivos=None, **kw):
         return SimpleNamespace(files=FilesFalso(arquivos, **kw))
     return criar
+
+
+@pytest.fixture(autouse=True)
+def sem_resumo_do_github(monkeypatch):
+    """Os testes rodam no CI com GITHUB_STEP_SUMMARY definido. Sem isto, o relatório dos dublês
+    (ex.: a divergência simulada de 2026-09-01) ia para o resumo do run como se fosse prd."""
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
