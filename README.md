@@ -137,7 +137,9 @@ A falha para o update e aparece no event log. Ela não desfaz as tabelas já atu
 
 **Metric views:** a aplicação termina com uma conferência das medidas contra a silver, que precisa retornar zero linhas. Qualquer linha falha a aplicação, inclusive no CD.
 
-**Testes unitários (pytest, no CI):** `tests/` cobre o extrator (cabeçalho e linhas do CSV, versões com manifesto na landing, carga sem duplicar), o controle de execuções (formato do evento, falha ao registrar não derruba a ingestão) as metric views (template sem catálogo fixo, um comando por arquivo, toda dimensão e medida documentada, conferência usando medidas que existem, ordem da aplicação: replace, owner do grupo, certificação, conferência) e a identidade de prd (`run_as` do SP só em prd, nenhum id no repositório, nenhuma permissão por pessoa, GRANT só para grupo). São 67 testes; o placar sai no resumo do CI. Nenhum teste fala com o Databricks ou com a ANS: o `WorkspaceClient` é substituído por dublês em `tests/conftest.py`. Rodar local: `pip install -r requirements-dev.txt` e `python -m pytest`.
+**Testes unitários (pytest, no CI):** `tests/` cobre o extrator (cabeçalho e linhas do CSV, versões com manifesto na landing, carga sem duplicar), o controle de execuções (formato do evento, falha ao registrar não derruba a ingestão), as metric views (template sem catálogo fixo, um comando por arquivo, toda dimensão e medida documentada, conferência usando medidas que existem, ordem da aplicação: replace, owner do grupo, certificação, conferência) e a identidade de prd (`run_as` do SP só em prd, nenhum id no repositório, nenhuma permissão por pessoa, GRANT só para grupo). São 67 testes; o placar sai no resumo do CI. Nenhum teste fala com o Databricks ou com a ANS: o `WorkspaceClient` é substituído por dublês em `tests/conftest.py`. Rodar local: `pip install -r requirements-dev.txt` e `python -m pytest`.
+
+![Resumo do CI: pytest com 67 testes ok, validação do bundle em dev e prd](docs/img/ci_pytest.png)
 
 > **No ambiente corporativo**
 > - **Alerta de qualidade:** a falha de reconciliação ou de chave já interrompe o update. O aviso viria das notificações do próprio pipeline (`notifications` com `on-update-failure` e `on-flow-failure` no bundle), por e-mail para a lista do time, nunca para uma pessoa. Com o pipeline disparado por um job, as notificações do job também chegam a destinos de webhook (Teams/Slack). Detalhe importante: com `FAIL`, a linha divergente **não chega** a ser gravada em `stage.qualidade_reconciliacao_icb`. Um SQL Alert sobre essa tabela nunca dispararia. O alerta por consulta lê o event log (`failed_records` das expectations), e a tabela serve para a página de governança.
@@ -197,6 +199,8 @@ Um target `hml` está declarado no bundle e não é implantado. No Free, ele dup
 
 ![Execuções de CI e CD no GitHub Actions](docs/img/ci_cd.png)
 
+![Resumo do CD: metric views aplicadas, owner grp_lakehouse_engenharia, certificadas e 0 divergências com a silver](docs/img/cd_metric_views.png)
+
 ### Identidade e acesso
 
 Produção não depende de uma pessoa: o pipeline de prd roda como o *service principal* `sp-lakehouse-prd`, e o acesso de pessoas é sempre por grupo.
@@ -208,10 +212,22 @@ Produção não depende de uma pessoa: o pipeline de prd roda como o *service pr
 | `grp_lakehouse_engenharia` | owner das metric views, leitura de todo `saude_prd`, CAN_MANAGE no que o bundle implanta e papel de uso do SP para implantar o pipeline como ele |
 | `grp_consumo_carteira_leitores` | lê o painel da carteira e as metric views |
 
+![Service principal sp-lakehouse-prd: acesso ao workspace e ao SQL, sem segredo](docs/img/identidade_sp.png)
+
+![Papel Service principal: User no SP para grp_lakehouse_engenharia](docs/img/identidade_sp_uso.png)
+
 - **Owner das metric views é um grupo:** o CD passa o owner para `grp_lakehouse_engenharia` a cada aplicação. Grupo e não o SP porque quem não é admin do metastore só transfere uma view para um grupo do qual faz parte (testado em dev).
+
+![Grupos de conta: grp_lakehouse_sp_prd, grp_lakehouse_engenharia e grp_consumo_carteira_leitores](docs/img/identidade_grupos.png)
+
 - **O que continua com quem implanta:** o owner do pipeline (passar para o SP exige admin do workspace e do metastore) e os dashboards (o dono de um dashboard AI/BI é quem publica). Catálogos, esquemas e volumes ficam com o admin do bootstrap.
 - **Efeito de ligar o `run_as`:** a primeira atualização como o SP não é full refresh (a bronze não relê a landing, o checkpoint fica), mas recalcula uma vez todas as materialized views, que passam a ser do SP. Em prd levou 1min56s. É um efeito único da troca de identidade.
+
+![Pipeline de prd executando como sp-lakehouse-prd: concluído em 1min56s](docs/img/pipeline_run_as_sp.png)
+
 - GRANTs em `infra/grupos_e_permissoes.sql`; passos da UI, validação em dev e migração em [docs/identidade_prd.md](docs/identidade_prd.md).
+
+![Permissões do catálogo saude_prd: só grupos, nenhum usuário nominal](docs/img/identidade_grants.png)
 
 **Segredos:** host e token ficam nos *environments* `dev` e `prd` do GitHub. O repositório não guarda id de workspace, de warehouse, de service principal nem e-mail. O caminho de prd usa interpolação do usuário, o warehouse é resolvido por `lookup` do nome e o application id do SP vem da variável de repositório `SP_PRD_APPLICATION_ID` (não é segredo; o lookup de SP usaria a API SCIM, fora do escopo do token).
 
@@ -232,7 +248,7 @@ Produção não depende de uma pessoa: o pipeline de prd roda como o *service pr
 | `mercado` | `f_mercado_operadora_uf` + `d_operadora` | competência, ano, UF, região, operadora, modalidade, contratação, grupo de contratação, cobertura | ativos, aderidos, cancelados, saldo, operadoras com beneficiário |
 | `perfil` | `f_perfil_uf` | competência, ano, UF, região, sexo, faixa etária (com ordem numérica e indicador 60+), contratação, grupo de contratação, segmentação, vínculo, cobertura | ativos, aderidos, cancelados, saldo |
 
-![Metric view mercado no Catalog Explorer: medidas com nome de exibição e comentário, certificada](docs/img/metric_view_mercado.png)
+![Metric view mercado no Catalog Explorer: medidas com nome de exibição e comentário, certificada, owner grp_lakehouse_engenharia](docs/img/metric_view_mercado.png)
 
 Regras de uso:
 - `beneficiarios_ativos` é **estoque**: soma entre UFs e operadoras, nunca entre competências.
