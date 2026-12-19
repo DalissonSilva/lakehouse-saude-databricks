@@ -4584,6 +4584,11 @@
   ],
   "uiSettings": {
     "applyModeEnabled": false,
+    "genieSpace": {
+      "enablementMode": "ENABLED",
+      "isEnabled": true,
+      "overrideId": "01f1fbbfd113106ead90e3c7700d3f1d"
+    },
     "theme": {
       "widgetHeaderAlignment": "ALIGNMENT_UNSPECIFIED"
     }
