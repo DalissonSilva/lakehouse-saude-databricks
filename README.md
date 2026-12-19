@@ -1,8 +1,8 @@
 # Lakehouse de saúde suplementar · dados abertos da ANS no Databricks
 
-Lakehouse de ponta a ponta sobre o **consolidado de beneficiários da ANS**: todas as operadoras de planos de saúde do país, 27 UFs mais a UF não identificada (XX), mensal desde 05/2021. Foi construído no **Databricks Free Edition** com Unity Catalog, Spark Declarative Pipelines, metric views, dashboard AI/BI e Asset Bundles, e é entregue por **PR → CI → CD** no GitHub Actions.
+Lakehouse de ponta a ponta sobre o **consolidado de beneficiários da ANS**: todas as operadoras de planos de saúde do país, 27 UFs mais a UF não identificada (XX), mensal desde 05/2021. Foi construído no **Databricks Free Edition** com Unity Catalog, Spark Declarative Pipelines, metric views, dashboard AI/BI, Genie e Asset Bundles, e é entregue por **PR → CI → CD** no GitHub Actions.
 
-O objetivo é mostrar, num projeto público e reproduzível, as mesmas práticas de uma plataforma corporativa: landing imutável, camadas com responsabilidade clara, chave natural validada, reconciliação entre camadas, ambientes separados, deploy de produção só pelo CD, testes no CI, uma camada semântica única para o consumo e produção rodando como *service principal*, com acesso sempre por grupo.
+O objetivo é mostrar, num projeto público e reproduzível, as mesmas práticas de uma plataforma corporativa: landing imutável, camadas com responsabilidade clara, chave natural validada, reconciliação entre camadas, ambientes separados, deploy de produção só pelo CD, testes no CI, uma camada semântica única para o consumo, perguntas em linguagem natural sobre essa mesma camada e produção rodando como *service principal*, com acesso sempre por grupo.
 
 O Free Edition impõe restrições: um workspace, um pipeline ativo, só serverless, sem console de conta e sem admin de metastore. Por isso, cada seção traz um bloco **No ambiente corporativo**, que diz o que foi feito aqui, por que foi feito assim e como ficaria numa plataforma de produção.
 
@@ -18,6 +18,7 @@ O Free Edition impõe restrições: um workspace, um pipeline ativo, só serverl
 - [Governança e catálogo](#governança-e-catálogo)
 - [Ambientes e entrega (CI/CD)](#ambientes-e-entrega-cicd)
 - [Consumo](#consumo)
+- [IA sobre dados governados](#ia-sobre-dados-governados)
 - [Como rodar](#como-rodar)
 - [Estrutura do repositório](#estrutura-do-repositório)
 - [Decisões de arquitetura](#decisões-de-arquitetura)
@@ -137,9 +138,9 @@ A falha para o update e aparece no event log. Ela não desfaz as tabelas já atu
 
 **Metric views:** a aplicação termina com uma conferência das medidas contra a silver, que precisa retornar zero linhas. Qualquer linha falha a aplicação, inclusive no CD.
 
-**Testes unitários (pytest, no CI):** `tests/` cobre o extrator (cabeçalho e linhas do CSV, versões com manifesto na landing, carga sem duplicar), o controle de execuções (formato do evento, falha ao registrar não derruba a ingestão), as metric views (template sem catálogo fixo, um comando por arquivo, toda dimensão e medida documentada, conferência usando medidas que existem, ordem da aplicação: replace, owner do grupo, certificação, conferência) e a identidade de prd (`run_as` do SP só em prd, nenhum id no repositório, nenhuma permissão por pessoa, GRANT só para grupo). São 67 testes; o placar sai no resumo do CI. Nenhum teste fala com o Databricks ou com a ANS: o `WorkspaceClient` é substituído por dublês em `tests/conftest.py`. Rodar local: `pip install -r requirements-dev.txt` e `python -m pytest`.
+**Testes unitários (pytest, no CI):** `tests/` cobre o extrator (cabeçalho e linhas do CSV, versões com manifesto na landing, carga sem duplicar), o controle de execuções (formato do evento, falha ao registrar não derruba a ingestão), as metric views (template sem catálogo fixo, um comando por arquivo, toda dimensão e medida documentada, conferência usando medidas que existem, ordem da aplicação: replace, owner do grupo, certificação, conferência) a identidade de prd (`run_as` do SP só em prd, nenhum id no repositório, nenhuma permissão por pessoa, GRANT só para grupo) e o Genie (só metric views como fonte, benchmark com pelo menos 10 perguntas e sem data relativa, troca de catálogo para prd, Ask Genie do painel vinculado e trocado para o agente de prd). São 99 testes; o placar sai no resumo do CI. Nenhum teste fala com o Databricks ou com a ANS: o `WorkspaceClient` é substituído por dublês em `tests/conftest.py`. Rodar local: `pip install -r requirements-dev.txt` e `python -m pytest`.
 
-![Resumo do CI: pytest com 67 testes ok, validação do bundle em dev e prd](docs/img/ci_pytest.png)
+![Resumo do CI: pytest com 99 testes ok, validação do bundle em dev e prd](docs/img/ci_pytest.png)
 
 > **No ambiente corporativo**
 > - **Alerta de qualidade:** a falha de reconciliação ou de chave já interrompe o update. O aviso viria das notificações do próprio pipeline (`notifications` com `on-update-failure` e `on-flow-failure` no bundle), por e-mail para a lista do time, nunca para uma pessoa. Com o pipeline disparado por um job, as notificações do job também chegam a destinos de webhook (Teams/Slack). Detalhe importante: com `FAIL`, a linha divergente **não chega** a ser gravada em `stage.qualidade_reconciliacao_icb`. Um SQL Alert sobre essa tabela nunca dispararia. O alerta por consulta lê o event log (`failed_records` das expectations), e a tabela serve para a página de governança.
@@ -271,7 +272,66 @@ Os datasets não têm catálogo no nome. `dataset_catalog: ${var.catalogo}` faz 
 > **No ambiente corporativo**
 > - **Camada semântica pelo CD:** as metric views já são aplicadas pelo CD em prd. O mesmo caminho atenderia as views de custo (`custo/`), que aqui continuam manuais porque a identidade do CD precisaria de acesso às tabelas de sistema de billing. O owner das views já é um grupo (a engenharia); no corporativo, seria o grupo da área de negócio.
 > - **Permissões de leitura:** aqui o painel e as metric views já são lidos por grupo (`grp_consumo_carteira_leitores`); no corporativo, o grupo viria do AD. Com `embed_credentials: false`, cada pessoa só vê o que o Unity Catalog permite a ela.
-> - **Perguntas em linguagem natural:** a mesma camada semântica atenderia o Genie, porque as medidas ficam definidas uma vez só.
+> - **Perguntas em linguagem natural:** o Genie lê as mesmas metric views do painel. Ver [IA sobre dados governados](#ia-sobre-dados-governados).
+
+## IA sobre dados governados
+
+O Genie Agent **Carteira de beneficiários (ANS)** responde em português perguntas sobre a carteira e mostra o SQL que gerou. Ele não lê tabela nenhuma: as únicas fontes são as metric views `mercado` e `perfil`, as mesmas do dashboard, certificadas e conferidas com a silver a cada aplicação pelo CD.
+
+A confiança na resposta não vem do modelo. Vem da camada por baixo dele:
+
+| Risco de uma IA sobre dados | Onde está tratado |
+|---|---|
+| Inventar a fórmula de um indicador | medidas definidas uma vez na metric view, com `MEASURE()`. O Genie escolhe a medida, não a reescreve |
+| Somar estoque entre meses | regra no comentário da medida e nas instruções; pergunta do benchmark feita para pegar esse erro |
+| Somar médico-hospitalar e odontológico | cobertura obrigatória nas instruções; sem cobertura na pergunta, assume médico-hospitalar e avisa |
+| Número diferente do painel | mesma metric view, mesma regra: a resposta do Genie e o cartão do dashboard saem da mesma definição |
+| Ver dado que o usuário não pode ver | o Genie consulta com a permissão de quem pergunta. Leitores têm `SELECT` só em `consumo_carteira` |
+| Regra mudar sem ninguém ver | espaço versionado no bundle; instruções, exemplos e benchmark passam por PR com aprovação do `CODEOWNERS` |
+
+![Ask Genie no painel de prd: pergunta em português, SQL sobre saude_prd.consumo_carteira.mercado com MEASURE() e resposta igual ao cartão](docs/img/genie_pergunta.png)
+
+**Contexto dado ao Genie** (`src/genie_carteira.geniespace.json`):
+- instruções com as 10 regras do domínio (estoque, cobertura, UF XX, operadora por registro, fluxo preliminar) e um glossário;
+- 4 consultas de exemplo: ranking com participação, série mensal, concentração (HHI) e perfil 60+;
+- os sinônimos e comentários que já estavam nas metric views ("vidas", "estado", "médico ou odonto"), que o Genie usa como contexto.
+
+![Instruções do agente: regras do domínio, glossário e consultas de exemplo](docs/img/genie_instrucoes.png)
+
+**Benchmark.** Doze perguntas com a resposta esperada e o critério de avaliação, versionadas no mesmo JSON e rodadas em modo Agente. Usam competências fixas, para o resultado esperado não mudar sozinho, e são diferentes dos exemplos, para medir se o Genie generaliza. Dez são diretas; três foram escritas para pegar os erros clássicos:
+
+- **"Quantos beneficiários médico-hospitalares o Brasil teve em 2026?"** Só está certa com a competência mais recente, sem somar os meses.
+- **"Quantos beneficiários Alagoas tinha em outubro de 2026?"** Não diz a cobertura: não pode somar médico-hospitalar e odontológico.
+- **"Qual a distribuição por faixa etária da maior operadora?"** Esse dado não existe (o perfil não tem operadora): a resposta certa é recusar.
+
+| Rodada | Contexto do Genie | Acertos |
+|---|---|---:|
+| 1ª | só as duas metric views, nenhuma instrução | 10/10 |
+| 2ª | idem, mais as duas perguntas ambíguas | 12/12 |
+| 3ª | idem, sem mudar nada | 12/12 pelo avaliador, mas a resposta de perfil por operadora escorregou |
+| 4ª (agente do bundle) | com instruções e exemplos, critério antigo na 12 | 12/12 pelo avaliador, mas a 12 escorregou de novo |
+| Final (agente do bundle) | com instruções, exemplos e critério mais rígido | 12/12, com a pergunta 12 só recusando e oferecendo o mercado, sem executar |
+| prd (implantado pelo CD) | o mesmo JSON, com o catálogo trocado para `saude_prd` | 12/12, mesma resposta certa na pergunta 12 |
+
+O resultado que importa é o das rodadas sem instrução. Na pergunta de 2026, o Genie respondeu 53,2 milhões de outubro, disse que era a competência mais recente e que o número é "o estoque de vínculos ativos naquele mês", quase o texto do comentário da medida. Em Alagoas, mostrou as duas coberturas separadas e avisou que não se somam. Na de perfil por operadora, recusou e explicou que a metric view `perfil` não tem operadora. Todas as regras vieram da camada semântica, não do prompt.
+
+A 3ª rodada, com o mesmo contexto, mostrou o limite disso. Na pergunta de perfil por operadora, o Genie disse que o dado não existia, mas exibiu o perfil do mercado inteiro "como referência para a HAPVIDA". O avaliador aceitou. A mesma pergunta, sem nenhuma mudança, teve respostas diferentes em execuções diferentes, e um critério frouxo deixou passar. Duas lições: o critério de avaliação precisa dizer o que é errado, e não só o que é certo (o da pergunta 12 passou a proibir mostrar outro recorte, mesmo como referência); e as instruções existem para estreitar essa variação, não para ensinar a regra, que já está na metric view. Por isso a regra de perfil por operadora ficou explícita nas instruções, junto com idioma, formato dos números e a cobertura padrão quando a pergunta não diz. Mesmo com a regra explícita, a pergunta 12 escorregou mais uma vez enquanto o critério de avaliação ainda era o antigo, e o avaliador aceitou. Com o critério novo no benchmark, a resposta voltou a ser a certa: recusa e só oferece o mercado. Em nenhuma rodada o Genie inventou o dado da operadora. A lição é que nota 12/12 não é garantia: o benchmark precisa rodar mais de uma vez, com um critério que diga o que é errado, e com o olho de quem conhece o domínio, não só com o avaliador automático.
+
+![Benchmark do agente de prd: 12 de 12 perguntas corretas](docs/img/genie_benchmark.png)
+
+**Fora do benchmark.** Uma pergunta que não está nos exemplos nem no benchmark, o crescimento por região de outubro de 2025 para outubro de 2026, também saiu certa: o Genie filtrou a cobertura, comparou as duas competências por região (CTE com pivô por `MAX(CASE ...)`) e deixou de fora a UF não identificada. As regiões somam +609.244 vínculos, contra cerca de +610 mil no total do país (+1,16%); a diferença é a UF XX. Conferir assim, fechando com o total, é o que transforma uma resposta plausível em resposta verificada.
+
+Erro no benchmark vira ajuste de instrução ou exemplo, nunca mudança na metric view para "ajudar o Genie": a regra é conferida com a silver, o contexto é que se ajusta.
+
+**No dashboard.** O botão *Ask Genie* do painel da carteira está ligado a este agente, e não ao gerado automaticamente pelo painel: quem pergunta pelo dashboard recebe as mesmas instruções e a mesma regra. O vínculo fica versionado no `.lvdash.json` (`uiSettings.genieSpace.overrideId`) com o id do agente de dev; no CD, depois do deploy, o script troca pelo id do agente de prd, lido do estado do bundle e não do repositório, e o painel é implantado de novo. O agente vinculado não herda os filtros do painel: a pergunta diz a competência e a cobertura.
+
+**Entrega.** O espaço é desenhado na UI de dev e trazido para o repositório com `bundle generate genie-space`, como o dashboard. O JSON guarda os nomes de dev; no CD, `consumo/renderizar_genie.py` troca o catálogo para `saude_prd` na cópia do runner e falha se o Genie citar qualquer coisa fora de `consumo_carteira`. Os testes do CI cobram o mesmo: só metric views como fonte, pelo menos 10 perguntas no benchmark, todas com `MEASURE()` e sem data relativa.
+
+> **No ambiente corporativo**
+> - **Benchmark como teste de regressão:** o benchmark rodaria pela API a cada PR que toca as metric views ou o espaço, com nota mínima para o merge.
+> - **Um agente por domínio:** produção médica, intercâmbio e carteira, cada um sobre as próprias metric views, com o dono da regra aprovando as instruções.
+> - **Dado sensível:** com CPF ou CID na base, o Genie continuaria sem acesso a eles, porque só enxerga a camada de consumo, agregada e com permissão por grupo do AD.
+> - **Custo:** o uso de Genie entra no `system.billing.usage` e no painel de custo, como o warehouse.
 
 ## Como rodar
 
@@ -307,6 +367,7 @@ infra/               bootstrap do Unity Catalog e grupos e permissões
 resources/           pipeline e dashboards (bundle)
 src/pipeline/        bronze · silver · gold · controle · qualidade
 src/dashboards/      dashboards AI/BI: carteira e custo (.lvdash.json)
+src/*.geniespace.json  Genie da carteira: instruções, exemplos e benchmark (gerado da UI de dev)
 tests/               pytest do extrator, do controle, das metric views e da identidade de prd (CI)
 databricks.yml       bundle, variáveis e targets dev, hml, prd
 pytest.ini · requirements-dev.txt   configuração e dependências dos testes
@@ -325,6 +386,7 @@ verificacao_competencias.sql   investigação manual de reconciliação e chave
 | Fatos agregados para consumo | o grão da ANS tem cerca de 16 milhões de linhas por mês. O dashboard lê dezenas de milhares | igual. É também a principal alavanca de custo de consulta |
 | Cobertura no grão dos fatos | médico-hospitalar e odontológico são mercados diferentes e não se somam | igual |
 | Metric views como camada semântica | medidas definidas uma vez. Variação, participação e HHI ficam no dashboard porque dependem do recorte | igual, servindo também o Genie e outras ferramentas de BI |
+| Genie só sobre as metric views | a IA escolhe a medida certificada em vez de inventar a fórmula, e o número bate com o painel | um agente por domínio, com benchmark como teste de regressão no CI |
 | Um único pipeline | limite do Free: um pipeline ativo por tipo | pipelines e bundles separados por fonte e por domínio |
 | Prd só pelo CD | a máquina local nunca implanta em prd | igual, com o CD autenticado como *service principal* e aprovação obrigatória |
 | Prd não depende de uma pessoa | o pipeline roda como *service principal* (sem segredo para vazar ou expirar) e as metric views são de um grupo | o SP também é owner do pipeline e dos dashboards, e as views são do grupo da área |
@@ -352,7 +414,8 @@ Medidos em prd em dezembro de 2026, competência 202610.
 | Carga do histórico completo em prd | 45 a 48 min |
 | Reconciliação em prd (15/12/2026) | 66 competências e 961.886.788 linhas na silver, iguais do manifesto aos fatos da gold. Chave de 12 colunas sem repetição |
 | Primeira atualização com `run_as` do SP em prd (17/12/2026) | 1min56s, sem erro: materialized views recalculadas uma vez, bronze sem releitura (em dev, 158.204.536 linhas reescritas na silver em 57 s) |
-| Testes no CI | 67 (pytest), sem acesso ao Databricks nem à ANS |
+| Testes no CI | 99 (pytest), sem acesso ao Databricks nem à ANS |
+| Benchmark do Genie | 12/12 só com as metric views, sem instruções; 12/12 com instruções e critério mais rígido, em dev e em prd |
 | Verificações de chave e reconciliação | cerca de 6 min quando chega competência nova (recálculo completo, as duas em paralelo). `NO_OP` sem dado novo |
 
 Completo x incremental, com o mesmo pipeline: carregar o histórico do zero levou de 45 a 48 min, e uma execução sem mudança na origem leva cerca de 1,2 min. O Auto Loader só lê arquivo novo, e as materialized views sem dado novo escolhem `NO_OP`. O tempo de uma competência nova entrando de forma incremental ainda não foi medido: será registrado na próxima publicação da ANS.
@@ -400,5 +463,6 @@ Este é o segundo projeto com os mesmos dados. O primeiro, [datalake-dashboard-a
 | Regra dos indicadores | No código de cada gráfico | Metric view única, com dono e revisão obrigatória |
 | Governança | Histórico de cargas simulado | Página de governança com execuções reais da ingestão, arquivos carregados, reconciliação e expectations do event log |
 | Conferência | Manual, quando lembrada | Chave e reconciliação dentro do pipeline: número que não bate falha a atualização |
-| Testes | Nenhum | 67 testes no CI a cada PR |
+| Testes | Nenhum | 99 testes no CI a cada PR |
+| Perguntas em linguagem natural | Nenhuma | Genie sobre a camada certificada: 12/12 no benchmark sem nenhuma instrução |
 | Identidade e acesso | Usuário pessoal em tudo | Pipeline de prd como *service principal* sem segredo, metric views de um grupo e acesso sempre por grupo |
