@@ -55,6 +55,16 @@ jobs:
       - name: Implanta em prd
         run: databricks bundle deploy -t prd
 
+      # O Ask Genie do painel aponta para o agente de dev no repositório. O id do agente de prd
+      # vem do estado do bundle, que só existe no runner depois do deploy: troca no painel e
+      # implanta de novo (só o painel muda). Também cobre o primeiro deploy de um ambiente.
+      - name: Ask Genie do painel aponta para o agente de prd
+        run: |
+          GENIE_ID=$(databricks bundle summary -t prd -o json \
+            | python3 -c 'import json,sys; print(json.load(sys.stdin)["resources"]["genie_spaces"]["genie_carteira"]["id"])')
+          python3 consumo/renderizar_genie.py --genie-id "$GENIE_ID"
+          databricks bundle deploy -t prd
+
       - name: Resumo do que está implantado
         run: |
           {

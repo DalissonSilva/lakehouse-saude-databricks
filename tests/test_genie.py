@@ -127,3 +127,59 @@ def test_main_sem_espaco_falha(tmp_path, monkeypatch):
     monkeypatch.setattr("sys.argv", ["renderizar_genie.py", "--catalogo", "saude_prd", "--pasta", str(tmp_path)])
     with pytest.raises(SystemExit, match="nenhum"):
         rg.main()
+
+
+# ------------------------------------------------------------------ Ask Genie do painel
+
+PRD = "0123456789abcdef0123456789abcdef"
+
+
+def test_painel_versionado_com_ask_genie_vinculado():
+    texto = rg.PAINEL.read_text(encoding="utf-8")
+    assert len(rg.OVERRIDE.findall(texto)) == 1, "painel sem o Ask Genie vinculado ao agente"
+
+
+def test_vincular_troca_o_agente_do_painel():
+    novo = rg.vincular_painel(rg.PAINEL.read_text(encoding="utf-8"), PRD)
+    assert rg.OVERRIDE.findall(novo) == [('"overrideId": "', PRD, '"')]
+
+
+@pytest.mark.parametrize("genie_id", ["", "abc", PRD.upper(), PRD + "0", "null"])
+def test_id_de_agente_invalido_e_recusado(genie_id):
+    with pytest.raises(ValueError, match="id de agente inválido"):
+        rg.vincular_painel('{"overrideId": "' + PRD + '"}', genie_id)
+
+
+def test_painel_sem_vinculo_falha():
+    with pytest.raises(ValueError, match="0 overrideId"):
+        rg.vincular_painel('{"uiSettings": {}}', PRD)
+
+
+def test_main_vincula_o_painel_quando_recebe_o_id(tmp_path, monkeypatch, capsys):
+    (tmp_path / "x.geniespace.json").write_text('{"a": "saude_dev.consumo_carteira.mercado"}', encoding="utf-8")
+    painel = tmp_path / "p.lvdash.json"
+    painel.write_text('{"genieSpace": {"overrideId": "' + "f" * 32 + '"}}', encoding="utf-8")
+    monkeypatch.setattr("sys.argv", ["renderizar_genie.py", "--catalogo", "saude_prd", "--pasta", str(tmp_path),
+                                     "--genie-id", PRD, "--painel", str(painel)])
+    rg.main()
+    assert PRD in painel.read_text(encoding="utf-8")
+    assert "Ask Genie vinculado" in capsys.readouterr().out
+
+
+def test_main_so_com_genie_id_nao_toca_no_geniespace(tmp_path, monkeypatch):
+    # Entre os dois deploys do CD o .geniespace.json já está com saude_prd: não pode ser conferido de novo.
+    espaco = tmp_path / "x.geniespace.json"
+    espaco.write_text('{"a": "saude_prd.consumo_carteira.mercado"}', encoding="utf-8")
+    painel = tmp_path / "p.lvdash.json"
+    painel.write_text('{"genieSpace": {"overrideId": "' + "f" * 32 + '"}}', encoding="utf-8")
+    monkeypatch.setattr("sys.argv", ["renderizar_genie.py", "--pasta", str(tmp_path),
+                                     "--genie-id", PRD, "--painel", str(painel)])
+    rg.main()
+    assert "saude_prd" in espaco.read_text(encoding="utf-8")
+    assert PRD in painel.read_text(encoding="utf-8")
+
+
+def test_main_sem_argumento_falha(monkeypatch):
+    monkeypatch.setattr("sys.argv", ["renderizar_genie.py"])
+    with pytest.raises(SystemExit):
+        rg.main()
