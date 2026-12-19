@@ -44,6 +44,11 @@ jobs:
             exit 1
           fi
 
+      # O .geniespace.json do repositório é o de dev (gerado da UI). Troca o catálogo na
+      # cópia do runner e falha se o Genie citar algo fora de consumo_carteira.
+      - name: Genie aponta para saude_prd
+        run: python3 consumo/renderizar_genie.py --catalogo saude_prd
+
       - name: Bundle válido em prd
         run: databricks bundle validate -t prd
 

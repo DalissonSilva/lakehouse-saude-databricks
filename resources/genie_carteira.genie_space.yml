@@ -1,0 +1,22 @@
+# Genie Agent da carteira de beneficiários, sobre as metric views de consumo_carteira.
+# Gerado da UI de dev com
+#   databricks bundle generate genie-space --resource genie_carteira --force
+# e ajustado só neste arquivo: warehouse por variável, sem parent_path e permissões por grupo.
+# O .geniespace.json fica como gerado, com saude_dev; o CD troca para saude_prd na cópia do
+# runner (consumo/renderizar_genie.py). Ajuste de instruções, exemplos e benchmark passa pela
+# cópia de dev e por PR.
+resources:
+  genie_spaces:
+    genie_carteira:
+      title: "Carteira de beneficiários (ANS)"
+      description: 'Perguntas em português sobre o mercado de planos de saúde no Brasil (dados abertos da ANS): beneficiários ativos por competência, UF, região, operadora, modalidade, contratação, cobertura e perfil (sexo, faixa etária, segmentação, vínculo). Responde só a partir das metric views certificadas de `consumo_carteira`, as mesmas do dashboard.'
+      file_path: ../src/genie_carteira.geniespace.json
+      # Mesmo warehouse dos dashboards, resolvido pelo nome (sem id no repositório).
+      warehouse_id: ${var.warehouse_id}
+      # Sem parent_path: o padrão é a pasta do bundle de cada target (nenhum e-mail no repositório).
+      # Quem consome pergunta; a engenharia gerencia pelo bloco permissions do target prd.
+      # O Genie consulta com a permissão de quem pergunta: leitores só têm SELECT em
+      # consumo_carteira (infra/grupos_e_permissoes.sql).
+      permissions:
+        - level: CAN_RUN
+          group_name: grp_consumo_carteira_leitores
