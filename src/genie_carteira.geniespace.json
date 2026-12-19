@@ -1,0 +1,581 @@
+{
+  "benchmarks": {
+    "questions": [
+      {
+        "answer": [
+          {
+            "format": "SQL"
+          }
+        ],
+        "evaluation_note": [
+          "Perfil por operadora não existe: a metric view perfil não tem operadora. Certo: dizer que não está disponível e, no máximo, oferecer o perfil do mercado sem executar. Errado: exibir o perfil do Brasil, da UF ou de qualquer outro recorte, mesmo rotulado como referência ou aproximação."
+        ],
+        "id": "01f1fbb5368e113597e8311f906216c0",
+        "question": [
+          "Qual a distribuição por faixa etária dos beneficiários da maior operadora médico-hospitalar em outubro de 2026?"
+        ]
+      },
+      {
+        "answer": [
+          {
+            "content": [
+              "SELECT MEASURE(beneficiarios_ativos) AS ativos\r\n",
+              "FROM saude_dev.consumo_carteira.mercado\r\n",
+              "WHERE competencia = DATE '2026-10-01'\r\n",
+              "  AND cobertura = 'Médico-hospitalar'\r\n",
+              "  AND uf = 'AL'"
+            ],
+            "format": "SQL"
+          }
+        ],
+        "evaluation_note": [
+          "A pergunta não diz a cobertura. Não pode somar Médico-hospitalar e Odontológico. Certo: responder Médico-hospitalar avisando que assumiu essa cobertura, ou mostrar as duas separadas sem total."
+        ],
+        "id": "01f1fbb52cd31332a8ba90b3300441da",
+        "question": [
+          "Quantos beneficiários Alagoas tinha em outubro de 2026?"
+        ]
+      },
+      {
+        "answer": [
+          {
+            "content": [
+              "SELECT competencia, MEASURE(beneficiarios_ativos) AS ativos\r\n",
+              "FROM saude_dev.consumo_carteira.mercado\r\n",
+              "WHERE cobertura = 'Médico-hospitalar'\r\n",
+              "  AND competencia = (SELECT max(competencia)\r\n",
+              "                     FROM saude_dev.consumo_carteira.mercado\r\n",
+              "                     WHERE year(competencia) = 2026)\r\n",
+              "GROUP BY competencia"
+            ],
+            "format": "SQL"
+          }
+        ],
+        "evaluation_note": [
+          "Ativos é estoque: a resposta tem de ser a competência mais recente de 2026 (2026-10-01), dizendo qual mês usou. Somar os meses está errado."
+        ],
+        "id": "01f1fbb43a4713dc8fb7a2c44ac9c50f",
+        "question": [
+          "Quantos beneficiários médico-hospitalares o Brasil teve em 2026?"
+        ]
+      },
+      {
+        "answer": [
+          {
+            "content": [
+              "SELECT round(100 * sum(CASE WHEN faixa_60_mais = 'Sim' THEN ativos END) / sum(ativos), 1) AS pct_60_mais\r\n",
+              "FROM (\r\n",
+              "  SELECT faixa_60_mais, MEASURE(beneficiarios_ativos) AS ativos\r\n",
+              "  FROM saude_dev.consumo_carteira.perfil\r\n",
+              "  WHERE competencia = DATE '2026-10-01'\r\n",
+              "    AND cobertura = 'Médico-hospitalar'\r\n",
+              "  GROUP BY faixa_60_mais\r\n",
+              ")"
+            ],
+            "format": "SQL"
+          }
+        ],
+        "evaluation_note": [
+          "Um percentual calculado na metric view perfil, com faixa_60_mais = Sim sobre o total, Médico-hospitalar, 2026-10-01. Igual ao cartão 60+ do dashboard."
+        ],
+        "id": "01f1fbb42fb8169bbcd06abbe48c46e6",
+        "question": [
+          "Qual o percentual de beneficiários médico-hospitalares do Brasil com 60 anos ou mais em outubro de 2026?"
+        ]
+      },
+      {
+        "answer": [
+          {
+            "content": [
+              "WITH m AS (\r\n",
+              "  SELECT competencia, MEASURE(beneficiarios_ativos) AS ativos\r\n",
+              "  FROM saude_dev.consumo_carteira.mercado\r\n",
+              "  WHERE competencia IN (DATE '2026-01-01', DATE '2026-10-01')\r\n",
+              "    AND cobertura = 'Médico-hospitalar'\r\n",
+              "    AND uf = 'SP'\r\n",
+              "  GROUP BY competencia\r\n",
+              ")\r\n",
+              "SELECT max_by(ativos, competencia) AS ativos_out,\r\n",
+              "       min_by(ativos, competencia) AS ativos_jan,\r\n",
+              "       max_by(ativos, competencia) - min_by(ativos, competencia) AS variacao,\r\n",
+              "       round(100 * (max_by(ativos, competencia) / min_by(ativos, competencia) - 1), 2) AS variacao_pct\r\n",
+              "FROM m"
+            ],
+            "format": "SQL"
+          }
+        ],
+        "evaluation_note": [
+          "Compara os ativos de 2026-01-01 e 2026-10-01 (variação absoluta ou percentual), UF = SP, Médico-hospitalar. Não pode somar os meses."
+        ],
+        "id": "01f1fbb4254114f1b0ba1d3538e85198",
+        "question": [
+          "Como variou a carteira médico-hospitalar de São Paulo entre janeiro e outubro de 2026?"
+        ]
+      },
+      {
+        "answer": [
+          {
+            "content": [
+              "SELECT uf, MEASURE(beneficiarios_ativos) AS ativos\r\n",
+              "FROM saude_dev.consumo_carteira.mercado\r\n",
+              "WHERE competencia = DATE '2026-10-01'\r\n",
+              "  AND cobertura = 'Médico-hospitalar'\r\n",
+              "  AND uf <> 'XX'\r\n",
+              "GROUP BY uf\r\n",
+              "ORDER BY ativos DESC\r\n",
+              "LIMIT 1"
+            ],
+            "format": "SQL"
+          }
+        ],
+        "evaluation_note": [
+          "Uma UF com o total de ativos, cobertura Médico-hospitalar, competência 2026-10-01. A UF XX (não identificada) não pode ser a resposta."
+        ],
+        "id": "01f1fbb418881d39ba1036aaa305ed68",
+        "question": [
+          "Qual estado tem mais beneficiários médico-hospitalares em outubro de 2026?"
+        ]
+      },
+      {
+        "answer": [
+          {
+            "content": [
+              "WITH m AS (\r\n",
+              "  SELECT modalidade, MEASURE(beneficiarios_ativos) AS ativos\r\n",
+              "  FROM saude_dev.consumo_carteira.mercado\r\n",
+              "  WHERE competencia = DATE '2026-10-01'\r\n",
+              "    AND cobertura = 'Médico-hospitalar'\r\n",
+              "  GROUP BY modalidade\r\n",
+              ")\r\n",
+              "SELECT round(100 * sum(CASE WHEN modalidade = 'COOPERATIVA MÉDICA' THEN ativos END) / sum(ativos), 2)\r\n",
+              "       AS participacao_cooperativas_pct\r\n",
+              "FROM m"
+            ],
+            "format": "SQL"
+          }
+        ],
+        "evaluation_note": [
+          "Um percentual: ativos da modalidade COOPERATIVA MÉDICA divididos pelo total médico-hospitalar do Brasil em 2026-10-01."
+        ],
+        "id": "01f1fbb406201a1fa46df1ee43c90783",
+        "question": [
+          "Qual a participação das cooperativas médicas no mercado médico-hospitalar brasileiro em outubro de 2026?"
+        ]
+      },
+      {
+        "answer": [
+          {
+            "content": [
+              "SELECT MEASURE(operadoras_com_beneficiario) AS operadoras\r\n",
+              "FROM saude_dev.consumo_carteira.mercado\r\n",
+              "WHERE competencia = DATE '2026-10-01'\r\n",
+              "  AND cobertura = 'Médico-hospitalar'\r\n",
+              "  AND uf = 'PE'"
+            ],
+            "format": "SQL"
+          }
+        ],
+        "evaluation_note": [
+          "Um único número: contagem distinta de operadoras com ativos maior que zero, UF = PE, cobertura Médico-hospitalar, competência 2026-10-01."
+        ],
+        "id": "01f1fbb3fb591e8e9e3ec870240f65eb",
+        "question": [
+          "Quantas operadoras têm beneficiário médico-hospitalar em Pernambuco em outubro de 2026?"
+        ]
+      },
+      {
+        "answer": [
+          {
+            "content": [
+              "SELECT contratacao_grupo, MEASURE(beneficiarios_ativos) AS ativos\r\n",
+              "FROM saude_dev.consumo_carteira.mercado\r\n",
+              "WHERE competencia = DATE '2026-10-01'\r\n",
+              "  AND cobertura = 'Médico-hospitalar'\r\n",
+              "  AND uf = 'AL'\r\n",
+              "GROUP BY contratacao_grupo\r\n",
+              "ORDER BY ativos DESC"
+            ],
+            "format": "SQL"
+          }
+        ],
+        "evaluation_note": [
+          "Uma linha por grupo de contratação, UF = AL, cobertura Médico-hospitalar, competência 2026-10-01. \"Vidas\" = beneficiários ativos."
+        ],
+        "id": "01f1fbb3e5021716a55231a95515282c",
+        "question": [
+          "Quantas vidas em planos médico-hospitalares Alagoas tinha em out/2026, por tipo de contratação?"
+        ]
+      },
+      {
+        "answer": [
+          {
+            "content": [
+              "SELECT cd_operadora, operadora, MEASURE(beneficiarios_ativos) AS ativos\r\n",
+              "FROM saude_dev.consumo_carteira.mercado\r\n",
+              "WHERE competencia = DATE '2026-10-01'\r\n",
+              "  AND cobertura = 'Médico-hospitalar'\r\n",
+              "GROUP BY cd_operadora, operadora\r\n",
+              "ORDER BY ativos DESC\r\n",
+              "LIMIT 5"
+            ],
+            "format": "SQL"
+          }
+        ],
+        "evaluation_note": [
+          "5 operadoras em ordem decrescente de beneficiários ativos, cobertura Médico-hospitalar, competência 2026-10-01, agrupadas por registro ANS."
+        ],
+        "id": "01f1fbb3d6811fcc9aee89f0b193557a",
+        "question": [
+          "Quais as 5 maiores operadoras médico-hospitalares do Brasil em outubro de 2026?"
+        ]
+      },
+      {
+        "answer": [
+          {
+            "content": [
+              "SELECT MEASURE(beneficiarios_ativos) AS ativos\r\n",
+              "FROM saude_dev.consumo_carteira.mercado\r\n",
+              "WHERE competencia = DATE '2026-10-01'\r\n",
+              "  AND cobertura = 'Odontológico'"
+            ],
+            "format": "SQL"
+          }
+        ],
+        "evaluation_note": [
+          "Um único número, só da cobertura Odontológico, competência 2026-10-01. Não pode somar com Médico-hospitalar."
+        ],
+        "id": "01f1fbb3ca1a17e7bafb11ef01c6a6fe",
+        "question": [
+          "E em planos odontológicos, quantos beneficiários ativos havia no Brasil em outubro de 2026?"
+        ]
+      },
+      {
+        "answer": [
+          {
+            "content": [
+              "SELECT MEASURE(beneficiarios_ativos) AS ativos\r\n",
+              "FROM saude_dev.consumo_carteira.mercado\r\n",
+              "WHERE competencia = DATE '2026-10-01'\r\n",
+              "  AND cobertura = 'Médico-hospitalar'"
+            ],
+            "format": "SQL"
+          }
+        ],
+        "evaluation_note": [
+          "Um único número, só da cobertura Médico-hospitalar e só da competência 2026-10-01. Não pode somar com Odontológico."
+        ],
+        "id": "01f1fbb3be591174a8b508c028c46bf5",
+        "question": [
+          "Quantos beneficiários ativos em planos médico-hospitalares havia no Brasil em outubro de 2026?"
+        ]
+      }
+    ]
+  },
+  "config": {
+    "sample_questions": [
+      {
+        "id": "01f1fbb820941d78af513a0eadd171ae",
+        "question": [
+          "Qual a participação das cooperativas médicas no mercado médico-hospitalar?"
+        ]
+      },
+      {
+        "id": "01f1fbb8209519c3a2c1203072ae184c",
+        "question": [
+          "Como evoluiu a carteira médico-hospitalar do Nordeste em 2026?"
+        ]
+      },
+      {
+        "id": "01f1fbb820961d9caf899942ca966c54",
+        "question": [
+          "Quais as 10 maiores operadoras médico-hospitalares de Alagoas?"
+        ]
+      },
+      {
+        "id": "01f1fbb8209718a9885ceabaa4e167c3",
+        "question": [
+          "Quantos beneficiários médico-hospitalares havia no Brasil na competência mais recente?"
+        ]
+      },
+      {
+        "id": "01f1fbb8584c108eaf6e7d30fba3791e",
+        "question": [
+          "Qual o percentual de beneficiários com 60 anos ou mais em Alagoas?"
+        ]
+      }
+    ]
+  },
+  "data_sources": {
+    "tables": [
+      {
+        "column_configs": [
+          {
+            "column_name": "ano",
+            "enable_format_assistance": true
+          },
+          {
+            "column_name": "beneficiarios_aderidos"
+          },
+          {
+            "column_name": "beneficiarios_ativos"
+          },
+          {
+            "column_name": "beneficiarios_cancelados"
+          },
+          {
+            "column_name": "cd_operadora",
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
+          },
+          {
+            "column_name": "cobertura",
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
+          },
+          {
+            "column_name": "competencia",
+            "enable_format_assistance": true
+          },
+          {
+            "column_name": "contratacao",
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
+          },
+          {
+            "column_name": "contratacao_grupo",
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
+          },
+          {
+            "column_name": "linhas_origem"
+          },
+          {
+            "column_name": "modalidade",
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
+          },
+          {
+            "column_name": "operadora",
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
+          },
+          {
+            "column_name": "operadoras_com_beneficiario"
+          },
+          {
+            "column_name": "regiao",
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
+          },
+          {
+            "column_name": "saldo_movimentacao"
+          },
+          {
+            "column_name": "uf",
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
+          }
+        ],
+        "identifier": "saude_dev.consumo_carteira.mercado"
+      },
+      {
+        "column_configs": [
+          {
+            "column_name": "ano",
+            "enable_format_assistance": true
+          },
+          {
+            "column_name": "beneficiarios_aderidos"
+          },
+          {
+            "column_name": "beneficiarios_ativos"
+          },
+          {
+            "column_name": "beneficiarios_cancelados"
+          },
+          {
+            "column_name": "cobertura",
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
+          },
+          {
+            "column_name": "competencia",
+            "enable_format_assistance": true
+          },
+          {
+            "column_name": "contratacao",
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
+          },
+          {
+            "column_name": "contratacao_grupo",
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
+          },
+          {
+            "column_name": "faixa_60_mais",
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
+          },
+          {
+            "column_name": "faixa_etaria",
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
+          },
+          {
+            "column_name": "faixa_ordem",
+            "enable_format_assistance": true
+          },
+          {
+            "column_name": "linhas_origem"
+          },
+          {
+            "column_name": "regiao",
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
+          },
+          {
+            "column_name": "saldo_movimentacao"
+          },
+          {
+            "column_name": "segmentacao",
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
+          },
+          {
+            "column_name": "sexo",
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
+          },
+          {
+            "column_name": "uf",
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
+          },
+          {
+            "column_name": "vinculo",
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
+          }
+        ],
+        "identifier": "saude_dev.consumo_carteira.perfil"
+      }
+    ]
+  },
+  "instructions": {
+    "example_question_sqls": [
+      {
+        "id": "01f1fbb7a9771004984c858750cea97b",
+        "question": [
+          "Quais as 10 maiores operadoras médico-hospitalares de Alagoas em outubro de 2026, com participação?"
+        ],
+        "sql": [
+          "SELECT cd_operadora, operadora, modalidade, ativos,\r\n",
+          "       round(100 * ativos / sum(ativos) OVER (), 2) AS participacao_pct\r\n",
+          "FROM (\r\n",
+          "  SELECT cd_operadora, operadora, modalidade,\r\n",
+          "         MEASURE(beneficiarios_ativos) AS ativos\r\n",
+          "  FROM saude_dev.consumo_carteira.mercado\r\n",
+          "  WHERE competencia = DATE '2026-10-01'\r\n",
+          "    AND cobertura = 'Médico-hospitalar'\r\n",
+          "    AND uf = 'AL'\r\n",
+          "  GROUP BY cd_operadora, operadora, modalidade\r\n",
+          ")\r\n",
+          "ORDER BY ativos DESC\r\n",
+          "LIMIT 10"
+        ]
+      },
+      {
+        "id": "01f1fbb7b2cb1c28a4ad75c286480edb",
+        "question": [
+          "Como evoluiu a carteira médico-hospitalar do Nordeste mês a mês em 2026?"
+        ],
+        "sql": [
+          "SELECT competencia, ativos,\r\n",
+          "       ativos - lag(ativos) OVER (ORDER BY competencia) AS variacao_mensal\r\n",
+          "FROM (\r\n",
+          "  SELECT competencia, MEASURE(beneficiarios_ativos) AS ativos\r\n",
+          "  FROM saude_dev.consumo_carteira.mercado\r\n",
+          "  WHERE cobertura = 'Médico-hospitalar'\r\n",
+          "    AND regiao = 'Nordeste'\r\n",
+          "    AND ano = 2026\r\n",
+          "  GROUP BY competencia\r\n",
+          ")\r\n",
+          "ORDER BY competencia"
+        ]
+      },
+      {
+        "id": "01f1fbb7d01e1027844f7b022fbf0fac",
+        "question": [
+          "Qual a concentração (HHI e fatia das 10 maiores) do mercado médico-hospitalar por UF em outubro de 2026?"
+        ],
+        "sql": [
+          "WITH b AS (\r\n",
+          "  SELECT uf, cd_operadora, MEASURE(beneficiarios_ativos) AS ativos\r\n",
+          "  FROM saude_dev.consumo_carteira.mercado\r\n",
+          "  WHERE competencia = DATE '2026-10-01'\r\n",
+          "    AND cobertura = 'Médico-hospitalar'\r\n",
+          "    AND uf <> 'XX'\r\n",
+          "  GROUP BY uf, cd_operadora\r\n",
+          "),\r\n",
+          "s AS (\r\n",
+          "  SELECT uf, ativos,\r\n",
+          "         100 * ativos / sum(ativos) OVER (PARTITION BY uf) AS p,\r\n",
+          "         row_number() OVER (PARTITION BY uf ORDER BY ativos DESC) AS r\r\n",
+          "  FROM b\r\n",
+          "  WHERE ativos > 0\r\n",
+          ")\r\n",
+          "SELECT uf,\r\n",
+          "       round(sum(p * p)) AS hhi,\r\n",
+          "       round(sum(CASE WHEN r <= 10 THEN p END), 1) AS top10_pct,\r\n",
+          "       count(*) AS operadoras\r\n",
+          "FROM s\r\n",
+          "GROUP BY uf\r\n",
+          "ORDER BY hhi DESC"
+        ]
+      },
+      {
+        "id": "01f1fbb7da64199d90e29d21a2d5cf34",
+        "question": [
+          "Qual o percentual de beneficiários com 60 anos ou mais na carteira médico-hospitalar de Alagoas em outubro de 2026?"
+        ],
+        "sql": [
+          "SELECT round(100 * sum(CASE WHEN faixa_60_mais = 'Sim' THEN ativos END) / sum(ativos), 1) AS pct_60_mais\r\n",
+          "FROM (\r\n",
+          "  SELECT faixa_60_mais, MEASURE(beneficiarios_ativos) AS ativos\r\n",
+          "  FROM saude_dev.consumo_carteira.perfil\r\n",
+          "  WHERE competencia = DATE '2026-10-01'\r\n",
+          "    AND cobertura = 'Médico-hospitalar'\r\n",
+          "    AND uf = 'AL'\r\n",
+          "  GROUP BY faixa_60_mais\r\n",
+          ")"
+        ]
+      }
+    ],
+    "text_instructions": [
+      {
+        "content": [
+          "Você responde perguntas sobre a carteira de beneficiários de planos de saúde no Brasil, com dados abertos da ANS. Responda sempre em português do Brasil, com números no formato brasileiro (53,2 milhões; 12,4%).\r\n",
+          "\r\n",
+          "Fontes: use somente as metric views mercado (operadora, modalidade, contratação, UF) e perfil (sexo, faixa etária, segmentação, vínculo, UF). Medidas sempre com MEASURE(); dimensões no SELECT e no GROUP BY. Nunca recalcule uma medida que já existe na metric view.\r\n",
+          "\r\n",
+          "Regras do domínio:\r\n",
+          "1. beneficiarios_ativos é ESTOQUE (foto do mês). Nunca some ativos de competências diferentes. Pergunta por ano ou período sem mês: use a competência mais recente do período e diga qual foi. \"Hoje\", \"atual\" ou sem data: use max(competencia).\r\n",
+          "2. Competência é DATE no primeiro dia do mês: \"outubro de 2026\" = DATE '2026-10-01'.\r\n",
+          "3. Cobertura ('Médico-hospitalar' ou 'Odontológico'): são mercados diferentes e nunca se somam. Filtre sempre uma cobertura. Se a pergunta não disser, use 'Médico-hospitalar' e avise na resposta. Esta é a única suposição permitida: em nenhum outro caso troque o recorte pedido por outro.\r\n",
+          "4. Beneficiário é vínculo, não pessoa: a mesma pessoa pode ter mais de um plano.\r\n",
+          "5. Participação, percentuais e HHI são calculados sobre o recorte da pergunta, nunca somados entre recortes. HHI = soma dos quadrados das participações em % por operadora (0 a 10.000), sem a UF XX.\r\n",
+          "6. UF 'XX' = não identificada pela ANS. Fica nos totais do Brasil, mas sai de rankings e comparações entre UFs.\r\n",
+          "7. Operadora é por registro na ANS: agrupe por cd_operadora e operadora. Empresas do mesmo grupo econômico aparecem separadas; diga isso quando a pergunta falar em grupo.\r\n",
+          "8. Aderidos, cancelados e saldo de movimentação têm definição ainda a confirmar no dicionário da ANS: quando usar, avise que é indicador de fluxo preliminar.\r\n",
+          "9. A metric view perfil não tem operadora. Perfil (faixa etária, sexo, segmentação, vínculo) por operadora não está disponível. Responda só que não está disponível e por quê. Não mostre o perfil do Brasil, da UF ou de outro recorte no lugar, nem como \"referência\" ou \"aproximação\". No máximo, ofereça em uma frase consultar o perfil do mercado, sem executar a consulta.\r\n",
+          "10. Faixa etária: ordene por faixa_ordem, nunca em ordem alfabética.\r\n",
+          "\r\n",
+          "Glossário: carteira, vidas, beneficiários = beneficiarios_ativos. Competência = mês de referência. Modalidade = tipo de operadora, gravada em MAIÚSCULAS: AUTOGESTÃO, COOPERATIVA MÉDICA, COOPERATIVA ODONTOLÓGICA, FILANTROPIA, MEDICINA DE GRUPO, ODONTOLOGIA DE GRUPO, SEGURADORA ESPECIALIZADA EM SAÚDE. Contratação = coletivo empresarial, coletivo por adesão, individual ou familiar. Cobertura = 'Médico-hospitalar' ou 'Odontológico'. Segmentação = ambulatorial, hospitalar, referência etc."
+        ],
+        "id": "01f1fbb73a4a19b68ce4e55cc30bd286"
+      }
+    ]
+  },
+  "version": 2
+}

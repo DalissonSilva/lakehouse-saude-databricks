@@ -13,6 +13,10 @@
 /src/dashboards/                                  @DalissonSilva
 /resources/carteira_beneficiarios.dashboard.yml   @DalissonSilva
 
+# Genie da carteira: instruções, exemplos e benchmark são regra de consumo
+/src/*.geniespace.json                            @DalissonSilva
+/resources/*.genie_space.yml                      @DalissonSilva
+
 # Custo da plataforma: regra de cálculo e painel técnico
 # No corporativo: @org/time-plataforma ou FinOps
 /custo/                                           @DalissonSilva
