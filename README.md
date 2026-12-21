@@ -1,5 +1,29 @@
 # Lakehouse de saúde suplementar · dados abertos da ANS no Databricks
 
+[![CI](https://github.com/DalissonSilva/lakehouse-saude-databricks/actions/workflows/ci.yml/badge.svg)](https://github.com/DalissonSilva/lakehouse-saude-databricks/actions/workflows/ci.yml)
+[![CD](https://github.com/DalissonSilva/lakehouse-saude-databricks/actions/workflows/cd.yml/badge.svg)](https://github.com/DalissonSilva/lakehouse-saude-databricks/actions/workflows/cd.yml)
+[![Licença: MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-blue.svg)](#licença)
+![Databricks](https://img.shields.io/badge/Databricks-Free%20Edition-FF3621?logo=databricks&logoColor=white)
+![Python](https://img.shields.io/badge/Python-3776AB?logo=python&logoColor=white)
+
+## Resumo rápido
+
+| | |
+|---|---|
+| **O que é** | Lakehouse de ponta a ponta com os dados abertos de beneficiários de planos de saúde da ANS: todas as operadoras, 27 UFs + XX, mensal desde 05/2021 |
+| **Stack** | Databricks (Unity Catalog, Spark Declarative Pipelines, Auto Loader, metric views, AI/BI, Genie, Asset Bundles) · Python · SQL · GitHub Actions |
+| **Volume** | 66 competências e 961,9 milhões de linhas na silver, reconciliadas da extração até a gold |
+| **Qualidade** | chave natural de 12 colunas e reconciliação entre camadas dentro do pipeline: número que não bate falha a atualização |
+| **Entrega** | PR → CI (99 testes pytest, validação do bundle) → CD para prd, com dev e prd separados |
+| **Governança** | produção rodando como *service principal*, acesso só por grupo, ativos certificados e linhagem no Unity Catalog |
+| **Consumo** | camada semântica única (metric views) servindo o dashboard de 5 páginas e o Genie em português |
+| **IA** | Genie só sobre as metric views certificadas: 12/12 no benchmark sem nenhuma instrução |
+| **Custo** | execução de rotina do pipeline de prd entre US$ 0,12 e 0,17, cerca de US$ 1,50 por mês em regime, medido em `system.billing` |
+
+**Onde olhar primeiro:** [Arquitetura](#arquitetura) · [Qualidade e reconciliação](#qualidade-e-reconciliação) · [IA sobre dados governados](#ia-sobre-dados-governados) · [Decisões de arquitetura](#decisões-de-arquitetura)
+
+## Visão geral
+
 Lakehouse de ponta a ponta sobre o **consolidado de beneficiários da ANS**: todas as operadoras de planos de saúde do país, 27 UFs mais a UF não identificada (XX), mensal desde 05/2021. Foi construído no **Databricks Free Edition** com Unity Catalog, Spark Declarative Pipelines, metric views, dashboard AI/BI, Genie e Asset Bundles, e é entregue por **PR → CI → CD** no GitHub Actions.
 
 O objetivo é mostrar, num projeto público e reproduzível, as mesmas práticas de uma plataforma corporativa: landing imutável, camadas com responsabilidade clara, chave natural validada, reconciliação entre camadas, ambientes separados, deploy de produção só pelo CD, testes no CI, uma camada semântica única para o consumo, perguntas em linguagem natural sobre essa mesma camada e produção rodando como *service principal*, com acesso sempre por grupo.
@@ -17,14 +41,15 @@ O Free Edition impõe restrições: um workspace, um pipeline ativo, só serverl
 - [Qualidade e reconciliação](#qualidade-e-reconciliação)
 - [Governança e catálogo](#governança-e-catálogo)
 - [Ambientes e entrega (CI/CD)](#ambientes-e-entrega-cicd)
+  - [Identidade e acesso](#identidade-e-acesso)
 - [Consumo](#consumo)
 - [IA sobre dados governados](#ia-sobre-dados-governados)
-- [Como rodar](#como-rodar)
 - [Estrutura do repositório](#estrutura-do-repositório)
 - [Decisões de arquitetura](#decisões-de-arquitetura)
 - [Números](#números)
 - [Custo](#custo)
 - [Evolução do projeto](#evolução-do-projeto)
+- [Licença](#licença)
 
 ## O problema
 
@@ -117,7 +142,8 @@ A chave natural da silver tem 12 colunas: `competencia`, `cd_operadora`, `cd_mun
 - competência obrigatória: interrompe a atualização se faltar;
 - competência do conteúdo igual à do caminho do arquivo;
 - operadora informada;
-- domínios de sexo e de vigência do plano;
+- domínio de sexo;
+- domínio de vigência do plano;
 - plano pós-lei numérico;
 - CNPJ com 14 dígitos;
 - quantidades não negativas;
@@ -138,7 +164,7 @@ A falha para o update e aparece no event log. Ela não desfaz as tabelas já atu
 
 **Metric views:** a aplicação termina com uma conferência das medidas contra a silver, que precisa retornar zero linhas. Qualquer linha falha a aplicação, inclusive no CD.
 
-**Testes unitários (pytest, no CI):** `tests/` cobre o extrator (cabeçalho e linhas do CSV, versões com manifesto na landing, carga sem duplicar), o controle de execuções (formato do evento, falha ao registrar não derruba a ingestão), as metric views (template sem catálogo fixo, um comando por arquivo, toda dimensão e medida documentada, conferência usando medidas que existem, ordem da aplicação: replace, owner do grupo, certificação, conferência) a identidade de prd (`run_as` do SP só em prd, nenhum id no repositório, nenhuma permissão por pessoa, GRANT só para grupo) e o Genie (só metric views como fonte, benchmark com pelo menos 10 perguntas e sem data relativa, troca de catálogo para prd, Ask Genie do painel vinculado e trocado para o agente de prd). São 99 testes; o placar sai no resumo do CI. Nenhum teste fala com o Databricks ou com a ANS: o `WorkspaceClient` é substituído por dublês em `tests/conftest.py`. Rodar local: `pip install -r requirements-dev.txt` e `python -m pytest`.
+**Testes unitários (pytest, no CI):** `tests/` cobre o extrator (cabeçalho e linhas do CSV, versões com manifesto na landing, carga sem duplicar), o controle de execuções (formato do evento, falha ao registrar não derruba a ingestão), as metric views (template sem catálogo fixo, um comando por arquivo, toda dimensão e medida documentada, conferência usando medidas que existem, ordem da aplicação: replace, owner do grupo, certificação, conferência), a identidade de prd (`run_as` do SP só em prd, nenhum id no repositório, nenhuma permissão por pessoa, GRANT só para grupo) e o Genie (só metric views como fonte, benchmark com pelo menos 10 perguntas e sem data relativa, troca de catálogo para prd, Ask Genie do painel vinculado e trocado para o agente de prd). São 99 testes; o placar sai no resumo do CI. Nenhum teste fala com o Databricks ou com a ANS: o `WorkspaceClient` é substituído por dublês em `tests/conftest.py`. Rodar local: `pip install -r requirements-dev.txt` e `python -m pytest`.
 
 ![Resumo do CI: pytest com 99 testes ok, validação do bundle em dev e prd](docs/img/ci_pytest.png)
 
@@ -298,7 +324,7 @@ A confiança na resposta não vem do modelo. Vem da camada por baixo dele:
 
 ![Instruções do agente: regras do domínio, glossário e consultas de exemplo](docs/img/genie_instrucoes.png)
 
-**Benchmark.** Doze perguntas com a resposta esperada e o critério de avaliação, versionadas no mesmo JSON e rodadas em modo Agente. Usam competências fixas, para o resultado esperado não mudar sozinho, e são diferentes dos exemplos, para medir se o Genie generaliza. Dez são diretas; três foram escritas para pegar os erros clássicos:
+**Benchmark.** Doze perguntas com a resposta esperada e o critério de avaliação, versionadas no mesmo JSON e rodadas em modo Agente. Usam competências fixas, para o resultado esperado não mudar sozinho, e são diferentes dos exemplos, para medir se o Genie generaliza. Três delas foram escritas para pegar os erros clássicos, e as outras nove são diretas:
 
 - **"Quantos beneficiários médico-hospitalares o Brasil teve em 2026?"** Só está certa com a competência mais recente, sem somar os meses.
 - **"Quantos beneficiários Alagoas tinha em outubro de 2026?"** Não diz a cobertura: não pode somar médico-hospitalar e odontológico.
@@ -333,28 +359,6 @@ Erro no benchmark vira ajuste de instrução ou exemplo, nunca mudança na metri
 > - **Dado sensível:** com CPF ou CID na base, o Genie continuaria sem acesso a eles, porque só enxerga a camada de consumo, agregada e com permissão por grupo do AD.
 > - **Custo:** o uso de Genie entra no `system.billing.usage` e no painel de custo, como o warehouse.
 
-## Como rodar
-
-Pré-requisitos:
-- workspace Databricks (o Free Edition basta);
-- Databricks CLI **v1.31.0** com perfil configurado, a mesma versão fixada no CI e no CD. Versões diferentes gravam o estado do bundle em formatos diferentes: uma CLI mais antiga que a do CD falha com `state version ... is newer than supported`. Para trocar de versão, mude o `setup-cli@vX` nos workflows e atualize a CLI local no mesmo PR;
-- repositório no GitHub com Actions.
-
-1. **Unity Catalog:** rode `infra/bootstrap.sql` para criar os catálogos, esquemas e volumes dos dois ambientes. É idempotente.
-2. **Segredos:** crie os environments `dev` e `prd` no GitHub, cada um com `DATABRICKS_HOST` e `DATABRICKS_TOKEN`.
-3. **Identidade de prd:** crie o service principal e os grupos, cadastre o application id na variável de repositório `SP_PRD_APPLICATION_ID` e rode `infra/grupos_e_permissoes.sql`, seguindo [docs/identidade_prd.md](docs/identidade_prd.md).
-4. **Primeira carga em dev:** em Actions → ingestao-ans → Run workflow, escolha o ambiente `dev`, as UFs e as competências.
-5. **Pipeline em dev:** `databricks bundle deploy -t dev` e `databricks bundle run -t dev lakehouse_saude`.
-6. **Conferência:** o próprio pipeline verifica chave e reconciliação e falha se algo não bater. Para ver os números, consulte `saude_dev.stage.qualidade_reconciliacao_icb` e `saude_dev.stage.qualidade_chave_icb`.
-7. **Metric views:** `python consumo/aplicar_metric_views.py --catalogo saude_dev --perfil <seu perfil do CLI>`. Aplica as duas views e falha se a conferência com a silver retornar linhas. Em prd, quem roda é o CD.
-8. **Produção:** faça o merge na `main`. O CD implanta o bundle em prd. Na primeira vez com o `run_as` do SP, dispare a atualização do pipeline à mão (normal, sem full refresh): ela recalcula as materialized views uma vez. Para a ingestão agendada em prd, crie as variáveis `AMBIENTE_AGENDADO=prd` e `UFS_AGENDADAS`.
-
-Para rodar os scripts SQL manuais (verificação e custo) a partir da `main`, use um *Git folder* do Databricks apontando para este repositório, só para leitura: faça *Pull* antes de usar e nunca faça commit por ele. Mudanças continuam indo por PR.
-
-> **No ambiente corporativo**
-> - **Bootstrap pela plataforma:** catálogos, esquemas, volumes e permissões viriam por infraestrutura como código (Terraform), mantida pelo time de plataforma.
-> - **Segredos:** em cofre corporativo (Key Vault, Secrets Manager) ou *secret scopes* do Databricks.
-
 ## Estrutura do repositório
 
 ```
@@ -368,7 +372,7 @@ resources/           pipeline e dashboards (bundle)
 src/pipeline/        bronze · silver · gold · controle · qualidade
 src/dashboards/      dashboards AI/BI: carteira e custo (.lvdash.json)
 src/*.geniespace.json  Genie da carteira: instruções, exemplos e benchmark (gerado da UI de dev)
-tests/               pytest do extrator, do controle, das metric views e da identidade de prd (CI)
+tests/               pytest do extrator, do controle, das metric views, da identidade de prd e do Genie (CI)
 databricks.yml       bundle, variáveis e targets dev, hml, prd
 pytest.ini · requirements-dev.txt   configuração e dependências dos testes
 verificacao_competencias.sql   investigação manual de reconciliação e chave
@@ -392,7 +396,7 @@ verificacao_competencias.sql   investigação manual de reconciliação e chave
 | Prd não depende de uma pessoa | o pipeline roda como *service principal* (sem segredo para vazar ou expirar) e as metric views são de um grupo | o SP também é owner do pipeline e dos dashboards, e as views são do grupo da área |
 | Permissão por grupo, nunca por pessoa | engenharia gerencia, leitores consomem, o SP recebe privilégios por um grupo só dele | grupos do AD sincronizados por SCIM |
 | Owner das metric views é um grupo | a regra não fica presa a uma pessoa e qualquer membro do grupo recria e certifica a view; sem admin de metastore, só se transfere view para grupo do qual se faz parte | grupo da área de negócio |
-| Testes no CI, sem acesso ao Databricks | extrator, controle, metric views e identidade testados com dublês; o PR não depende de credencial para provar a lógica | igual, mais testes das transformações com Spark local ou Databricks Connect |
+| Testes no CI, sem acesso ao Databricks | extrator, controle, metric views, identidade e Genie testados com dublês; o PR não depende de credencial para provar a lógica | igual, mais testes das transformações com Spark local ou Databricks Connect |
 | Nenhum identificador de ambiente no repositório | host e token em environments, caminho por interpolação, warehouse por lookup, SP por variável do GitHub, catálogo por variável | igual, com autenticação OAuth ou OIDC no lugar do token |
 | Só serverless | único compute do Free | serverless ou compute clássico com *cluster policies*, escolhido por custo e carga |
 
@@ -466,3 +470,9 @@ Este é o segundo projeto com os mesmos dados. O primeiro, [datalake-dashboard-a
 | Testes | Nenhum | 99 testes no CI a cada PR |
 | Perguntas em linguagem natural | Nenhuma | Genie sobre a camada certificada: 12/12 no benchmark sem nenhuma instrução |
 | Identidade e acesso | Usuário pessoal em tudo | Pipeline de prd como *service principal* sem segredo, metric views de um grupo e acesso sempre por grupo |
+
+## Licença
+
+Distribuído sob a licença MIT: o código pode ser usado, copiado, modificado e redistribuído, desde que o aviso de copyright e a licença sejam mantidos. É fornecido "como está", sem garantias.
+
+Os dados são da ANS, publicados como dados abertos no [Portal Brasileiro de Dados Abertos](https://dados.gov.br/), e não fazem parte deste repositório: a ingestão os baixa direto da origem.
