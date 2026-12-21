@@ -1,11 +1,5 @@
 # Lakehouse de saúde suplementar · dados abertos da ANS no Databricks
 
-[![CI](https://github.com/DalissonSilva/lakehouse-saude-databricks/actions/workflows/ci.yml/badge.svg)](https://github.com/DalissonSilva/lakehouse-saude-databricks/actions/workflows/ci.yml)
-[![CD](https://github.com/DalissonSilva/lakehouse-saude-databricks/actions/workflows/cd.yml/badge.svg)](https://github.com/DalissonSilva/lakehouse-saude-databricks/actions/workflows/cd.yml)
-[![Licença: MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-blue.svg)](#licença)
-![Databricks](https://img.shields.io/badge/Databricks-Free%20Edition-FF3621?logo=databricks&logoColor=white)
-![Python](https://img.shields.io/badge/Python-3776AB?logo=python&logoColor=white)
-
 ## Resumo rápido
 
 | | |
