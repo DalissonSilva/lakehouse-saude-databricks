@@ -54,7 +54,10 @@ def test_pipeline_de_prd_roda_como_o_sp(bundle):
 
 
 def test_dev_continua_com_quem_implanta(bundle):
-    assert "resources" not in bundle["targets"]["dev"]
+    # Declarado porque a API não aceita voltar o run_as a nulo; nunca o SP nem um e-mail fixo.
+    assert bundle["targets"]["dev"]["resources"] == {
+        "pipelines": {"lakehouse_saude": {"run_as": {"user_name": "${workspace.current_user.userName}"}}}
+    }
     assert "run_as" not in bundle and "run_as" not in bundle["targets"]["dev"]
 
 
