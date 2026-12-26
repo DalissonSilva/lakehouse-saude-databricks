@@ -9,7 +9,7 @@ Ordem:
 
 Não recria metric view. Por isso trocar owner, steward, SLA, status ou nível não passa por
 CREATE OR REPLACE. Quando a metric view muda, o CD roda aplicar_metric_views.py antes e este
-script depois: o replace remove o selo e pode remover as tags, que voltam daqui.
+script depois: o replace remove o selo e as tags (visto em saude_dev em 26/12/2026), que voltam daqui.
 
 Só mexe nas chaves de tags_controladas. Tag dessas chaves que está no catálogo e não está no
 Git é removida; dominio, camada, sensibilidade e o selo de certificação não são tocados.

@@ -3,8 +3,8 @@
 <!-- Gerado por governanca/glossario.py. Não editar: mudar a fonte e rodar o gerador. -->
 
 A definição vem das metric views (`consumo/metric_views/`) e a responsabilidade, de
-`governanca/tags.yml`. O mesmo conteúdo está em `consumo_carteira.glossario_indicadores` e na
-página de glossário do dashboard. Como mudar: [processo](processo_indicadores_governanca.md).
+`governanca/tags.yml`. O mesmo conteúdo está em `consumo_carteira.glossario_indicadores`; a página de
+glossário do dashboard mostra só os indicadores das metric views. Como mudar: [processo](processo_indicadores_governanca.md).
 
 ## Indicadores
 

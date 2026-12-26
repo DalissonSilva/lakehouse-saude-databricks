@@ -1,6 +1,6 @@
-# Dashboard de negócio da carteira de beneficiários (4 páginas), sobre as metric views
-# de consumo_carteira. Datasets escritos sem catálogo: o mesmo arquivo lê saude_dev ou
-# saude_prd conforme o target (dataset_catalog).
+# Dashboard de negócio da carteira de beneficiários (4 páginas de negócio, governança e
+# glossário), sobre as metric views de consumo_carteira. Datasets escritos sem catálogo: o
+# mesmo arquivo lê saude_dev ou saude_prd conforme o target (dataset_catalog).
 #
 # Ajuste visual: editar a cópia de dev no UI e trazer de volta com
 #   databricks bundle generate dashboard --resource carteira_beneficiarios --force
