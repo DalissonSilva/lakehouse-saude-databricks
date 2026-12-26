@@ -1,6 +1,7 @@
 # Governança no Unity Catalog e no Descobrir
 
-Tudo aqui é configuração do workspace, feita pela UI e por SQL, **fora do bundle**. Este documento é o
+Quase tudo aqui é configuração do workspace, feita pela UI e por SQL, **fora do bundle**. A exceção são as
+tags de responsabilidade das metric views (seção 6), aplicadas pelo CD. Este documento é o
 registro do que existe e a receita para refazer. Nenhum dado é alterado por esses passos.
 
 Estado em 14/12/2026: tags aplicadas em dev e prd, domínio **Saúde suplementar** publicado e
@@ -134,6 +135,19 @@ WHERE tag_name LIKE 'system.certification%'
 ORDER BY schema_name, table_name;   -- 5 linhas
 ```
 
+## 6. Tags de responsabilidade nas metric views
+
+`data_owner`, `data_steward`, `sla`, `status` e `nivel_indicador`, na view e em cada medida e dimensão.
+Fonte: `governanca/tags.yml`. Em prd quem aplica é o CD, com `governanca/aplicar_tags.py`; nunca pela tela.
+Processo completo em [processo_indicadores_governanca.md](processo_indicadores_governanca.md).
+
+```sql
+SELECT table_name, tag_name, tag_value, count(*) AS colunas
+FROM saude_prd.information_schema.column_tags
+WHERE schema_name = 'consumo_carteira'
+GROUP BY ALL ORDER BY ALL;
+```
+
 ## Dono da regra
 
 Toda mudança em indicador, regra da gold ou painel passa pelo owner. Isso é garantido por:
@@ -152,7 +166,7 @@ limites do Free em `docs/identidade_prd.md`.
 
 ## Pontos de atenção
 
-- Esses passos não são implantados pelo CD. Ao recriar um catálogo, refazer a partir deste documento.
+- As seções 1 a 5 não são implantadas pelo CD, exceto o selo das metric views. Ao recriar um catálogo, refazer a partir deste documento.
 - O painel entrou no domínio por uma tag aplicada pela UI. Depois de um CD que altere o dashboard,
   conferir se ele continua no domínio.
 

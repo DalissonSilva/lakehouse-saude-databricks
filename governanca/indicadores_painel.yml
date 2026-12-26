@@ -1,0 +1,59 @@
+# Indicadores calculados nas consultas do dashboard, a partir das medidas das metric views.
+# Entram no glossário e no dicionário para quem lê o painel saber o que significam, mas não
+# são colunas do Unity Catalog: não recebem tag. Owner, steward e SLA vêm da metric view de
+# origem. Ficam "Em validação" e sem nível até virarem medida ou até o owner aprovar a regra.
+#
+# dataset e coluna: onde a fórmula está em src/dashboards/carteira_beneficiarios.lvdash.json.
+# O teste falha se a coluna deixar de existir no painel.
+indicadores:
+  - nome: variacao_mensal
+    rotulo: Variação mensal
+    metric_view: mercado
+    dataset: ds_cartoes
+    definicao: Diferença de beneficiários ativos em relação à competência anterior, no recorte filtrado.
+    formula: ativos da competência - ativos da competência anterior
+  - nome: variacao_12m_pct
+    rotulo: Variação em 12 meses (%)
+    metric_view: mercado
+    dataset: ds_cartoes
+    definicao: Crescimento dos beneficiários ativos em relação a 12 competências antes. Vazio sem 12 meses de histórico.
+    formula: 100 × (ativos da competência ÷ ativos de 12 competências antes - 1)
+  - nome: participacao_pct
+    rotulo: Participação de mercado (%)
+    metric_view: mercado
+    dataset: ds_ranking
+    definicao: Fatia dos beneficiários ativos do recorte em cada operadora. Muda conforme os filtros do painel.
+    formula: 100 × ativos da operadora ÷ ativos de todas as operadoras do recorte
+    sinonimos: [market share, fatia de mercado]
+  - nome: hhi
+    rotulo: Índice de concentração (HHI)
+    metric_view: mercado
+    dataset: ds_concentracao_uf
+    definicao: Índice Herfindahl-Hirschman (0 a 10.000). Até 1.500 baixa, de 1.500 a 2.500 moderada, acima de 2.500 alta. Não inclui a UF XX.
+    formula: soma dos quadrados da participação (%) de cada operadora
+    sinonimos: [Herfindahl, concentração de mercado]
+  - nome: top10_pct
+    rotulo: Fatia das 10 maiores (%)
+    metric_view: mercado
+    dataset: ds_concentracao_uf
+    definicao: Parte dos beneficiários ativos que está nas 10 maiores operadoras do recorte. Não inclui UF não identificada (XX).
+    formula: soma da participação (%) das 10 maiores operadoras
+  - nome: pct_60_mais
+    rotulo: Beneficiários com 60 anos ou mais (%)
+    metric_view: perfil
+    dataset: ds_perfil_cartoes
+    definicao: Parte dos beneficiários ativos a partir de 60 anos (envelhecimento da carteira). Faixa não informada entra só no total.
+    formula: 100 × ativos com 60 anos ou mais ÷ ativos do recorte
+    sinonimos: [idosos, envelhecimento da carteira]
+  - nome: pct_feminino
+    rotulo: Beneficiários do sexo feminino (%)
+    metric_view: perfil
+    dataset: ds_perfil_cartoes
+    definicao: Parte dos beneficiários ativos do sexo feminino no recorte.
+    formula: 100 × ativos do sexo feminino ÷ ativos do recorte
+  - nome: pct
+    rotulo: Distribuição da carteira (%)
+    metric_view: perfil
+    dataset: ds_dist_vinculo
+    definicao: Parte dos beneficiários ativos em cada categoria de contratação, segmentação ou vínculo. Cada distribuição soma 100%.
+    formula: 100 × ativos da categoria ÷ ativos do recorte

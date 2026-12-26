@@ -1,0 +1,65 @@
+# Fonte única das tags de responsabilidade das metric views. O que está aqui, na main, é o
+# que o CD grava em saude_prd (governanca/aplicar_tags.py). Tag marcada pela tela nessas
+# chaves é sobrescrita ou removida na próxima execução.
+#
+# Mudar owner, steward, SLA, status ou nível = PR de governança: só este arquivo.
+# Medida ou dimensão nova = PR de indicador: o .sql da metric view e, aqui, o nível da medida.
+
+# Chaves e valores permitidos: o mesmo conteúdo das tags controladas do Databricks
+# (governanca/tags_controladas.sql). valor: como aparece no glossário e no dicionário.
+# Nunca nome ou e-mail de pessoa: tag é texto puro e vale para a conta inteira.
+tags_controladas:
+  data_owner:
+    descricao: Gerência que responde pela regra do indicador
+    valores:
+      gerencia_mercado: Gerência de Mercado
+      gerencia_dados: Gerência de Dados
+  data_steward:
+    descricao: Nível de quem cuida do indicador no dia a dia, designado pelo owner
+    valores:
+      assistente: Assistente
+      analista: Analista
+      especialista: Especialista
+      supervisao: Supervisão
+      coordenacao: Coordenação
+  sla:
+    descricao: Periodicidade de atualização combinada
+    valores:
+      diario: Diário
+      mensal: Mensal
+  status:
+    descricao: Situação da regra de negócio
+    valores:
+      em_validacao: Em validação
+      oficial: Oficial
+      descontinuado: Descontinuado
+  nivel_indicador:
+    descricao: Nível de decisão que o indicador atende. Só em medidas
+    valores:
+      estrategico: Estratégico
+      tatico: Tático
+      operacional: Operacional
+
+# padrao: vale para a view e para todas as suas medidas e dimensões. As quatro são obrigatórias.
+metric_views:
+  mercado:
+    padrao: {data_owner: gerencia_mercado, data_steward: analista, sla: mensal, status: oficial}
+  perfil:
+    padrao: {data_owner: gerencia_mercado, data_steward: analista, sla: mensal, status: oficial}
+
+# Toda medida precisa de um nível. O CI recusa medida sem nível e nível em dimensão.
+nivel_indicador:
+  beneficiarios_ativos: estrategico
+  beneficiarios_aderidos: tatico
+  beneficiarios_cancelados: tatico
+  saldo_movimentacao: tatico
+  operadoras_com_beneficiario: tatico
+
+# Medidas técnicas: existem para reconciliação, não são indicador e não levam nível.
+medidas_tecnicas:
+  - linhas_origem
+
+# Só o que foge do padrão, por medida ou dimensão. Vale em toda metric view que tiver a coluna.
+# Exemplo:
+#   beneficiarios_aderidos: {status: em_validacao}
+excecoes: {}

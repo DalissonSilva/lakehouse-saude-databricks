@@ -1,17 +1,21 @@
 name: cd
 
-# Implanta o bundle em prd a cada merge na main e, quando consumo/ muda, reaplica as
-# metric views. Não roda o pipeline nem a ingestão: deploy muda a DEFINIÇÃO (código,
+# Aplica em prd só a parte que o merge na main mudou:
+#   engenharia   bundle (pipeline, painel, Genie)            -> implantar
+#   indicador    metric views, depois as tags e o glossário  -> consumo
+#   governança   só as tags e o glossário, sem recriar view  -> consumo
+# Não roda o pipeline nem a ingestão: deploy muda a DEFINIÇÃO (código,
 # configuração); processar dados continua sendo o bundle run, disparado à parte.
 on:
   push:
     branches: [main]
-    paths:                      # só o que muda o bundle; docs e scripts avulsos não disparam
+    paths:                      # só o que muda prd; docs e scripts avulsos não disparam
       - databricks.yml
       - resources/**
       - src/**
       - consumo/**
-  workflow_dispatch:            # reimplantar a main sem commit novo (ex.: depois de recriar algo)
+      - governanca/**
+  workflow_dispatch:            # reaplica tudo a partir da main, sem commit novo
 
 concurrency:
   group: cd-prd
@@ -21,7 +25,37 @@ permissions:
   contents: read
 
 jobs:
+  mudancas:
+    # Sem environment e sem secrets: só compara o commit do merge com o anterior.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      bundle: ${{ steps.areas.outputs.bundle }}
+      metric_views: ${{ steps.areas.outputs.metric_views }}
+      tags: ${{ steps.areas.outputs.tags }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2        # squash merge: um commit por push, basta o anterior
+
+      - name: O que mudou
+        id: areas
+        run: |
+          mudou() {
+            [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] || ! git diff --quiet HEAD~1 HEAD -- "$@"
+          }
+          bundle=false; metric_views=false; tags=false
+          if mudou databricks.yml resources src consumo/renderizar_genie.py; then bundle=true; fi
+          if mudou consumo/metric_views consumo/aplicar_metric_views.py; then metric_views=true; fi
+          # Metric view recriada pode perder as tags: quem muda uma sempre reaplica as outras.
+          if [ "$metric_views" = true ] || mudou governanca; then tags=true; fi
+          printf 'bundle=%s\nmetric_views=%s\ntags=%s\n' "$bundle" "$metric_views" "$tags" \
+            | tee -a "$GITHUB_OUTPUT"
+          echo "## cd · bundle: $bundle · metric views: $metric_views · tags: $tags" >> "$GITHUB_STEP_SUMMARY"
+
   implantar:
+    needs: mudancas
+    if: needs.mudancas.outputs.bundle == 'true'
     runs-on: ubuntu-latest
     # Secrets de prd e, se configurado no environment, aprovação manual antes de rodar.
     environment: prd
@@ -74,13 +108,13 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-  metric_views:
-    # Depois do deploy: o bundle (painel, pipeline) e a camada semântica chegam juntos.
-    # Só aplica quando o push mudou consumo/ ou no disparo manual: CREATE OR REPLACE é
-    # idempotente, mas a conferência lê a silver inteira e custa warehouse.
-    # Se o mesmo PR mudou a gold e a metric view, este job falha até o pipeline rodar
-    # em prd: rode o pipeline e use "Re-run failed jobs".
-    needs: implantar
+  consumo:
+    # Depois do deploy, quando houver: bundle e camada semântica chegam juntos. Pulado o
+    # deploy (PR de indicador ou de governança), roda direto; deploy com falha, não roda.
+    # Metric view que usa coluna nova da gold só passa depois de o pipeline rodar em prd: por
+    # isso engenharia e indicador vão em PRs separados (governanca/classificar_pr.py, no CI).
+    needs: [mudancas, implantar]
+    if: ${{ !cancelled() && !failure() && needs.mudancas.outputs.tags == 'true' }}
     runs-on: ubuntu-latest
     environment: prd
     timeout-minutes: 30
@@ -89,29 +123,21 @@ jobs:
       DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
     steps:
       - uses: actions/checkout@v5
-        with:
-          fetch-depth: 2        # squash merge: um commit por push, basta o anterior
-
-      - name: consumo/ mudou?
-        id: mudou
-        run: |
-          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] \
-             || ! git diff --quiet HEAD~1 HEAD -- consumo/; then
-            echo "aplicar=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "aplicar=false" >> "$GITHUB_OUTPUT"
-            echo "## metric views · sem mudança em consumo/, nada aplicado" >> "$GITHUB_STEP_SUMMARY"
-          fi
 
       - uses: actions/setup-python@v6
-        if: steps.mudou.outputs.aplicar == 'true'
         with:
           python-version: "3.12"
 
       - name: Instala dependências
-        if: steps.mudou.outputs.aplicar == 'true'
-        run: pip install "databricks-sdk>=0.72"
+        id: dependencias
+        run: pip install "databricks-sdk>=0.72" "pyyaml>=6"
 
-      - name: Aplica e confere com a silver
-        if: steps.mudou.outputs.aplicar == 'true'
+      # Só quando a definição mudou: a conferência lê a silver inteira e custa warehouse.
+      - name: Aplica as metric views e confere com a silver
+        if: needs.mudancas.outputs.metric_views == 'true'
         run: python consumo/aplicar_metric_views.py --catalogo saude_prd
+
+      # Roda mesmo se a conferência falhar: a view já foi recriada e ficaria sem dono.
+      - name: Aplica as tags e publica o glossário
+        if: ${{ !cancelled() && steps.dependencias.outcome == 'success' }}
+        run: python governanca/aplicar_tags.py --catalogo saude_prd
