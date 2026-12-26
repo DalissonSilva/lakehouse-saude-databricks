@@ -41,6 +41,13 @@ targets:
     variables:
       catalogo: saude_dev
       competencia_inicial: "202601"   # recorte de dev: só 2026, todas as UFs
+    # O pipeline de dev já teve run_as, e a API não aceita voltar a nulo: fica declarado.
+    # É quem implanta, por interpolação: nenhum e-mail no repositório.
+    resources:
+      pipelines:
+        lakehouse_saude:
+          run_as:
+            user_name: ${workspace.current_user.userName}
 
   hml:
     # Declarado e NÃO implantado no Free: triplicaria cota e pipeline.
