@@ -6,6 +6,11 @@
 /consumo/                                         @DalissonSilva
 /src/pipeline/gold/                               @DalissonSilva
 
+# Responsabilidade dos indicadores: owner, steward, SLA, status, nível e glossário.
+# Separado de /consumo/ para o PR só de tags pedir aprovação da governança, e não de quem
+# responde pela fórmula. No corporativo: @org/time-governanca
+/governanca/                                      @DalissonSilva
+
 # Regras de qualidade: chave natural e reconciliação entre camadas
 /src/pipeline/qualidade/                          @DalissonSilva
 

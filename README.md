@@ -8,7 +8,7 @@
 | **Stack** | Databricks (Unity Catalog, Spark Declarative Pipelines, Auto Loader, metric views, AI/BI, Genie, Asset Bundles) · Python · SQL · GitHub Actions |
 | **Volume** | 66 competências e 961,9 milhões de linhas na silver, reconciliadas da extração até a gold |
 | **Qualidade** | chave natural de 12 colunas e reconciliação entre camadas dentro do pipeline: número que não bate falha a atualização |
-| **Entrega** | PR → CI (99 testes pytest, validação do bundle) → CD para prd, com dev e prd separados |
+| **Entrega** | PR → CI (133 testes pytest, validação do bundle) → CD para prd, com dev e prd separados |
 | **Governança** | produção rodando como *service principal*, acesso só por grupo, ativos certificados e linhagem no Unity Catalog |
 | **Consumo** | camada semântica única (metric views) servindo o dashboard de 5 páginas e o Genie em português |
 | **IA** | Genie só sobre as metric views certificadas: 12/12 no benchmark sem nenhuma instrução |
@@ -158,7 +158,7 @@ A falha para o update e aparece no event log. Ela não desfaz as tabelas já atu
 
 **Metric views:** a aplicação termina com uma conferência das medidas contra a silver, que precisa retornar zero linhas. Qualquer linha falha a aplicação, inclusive no CD.
 
-**Testes unitários (pytest, no CI):** `tests/` cobre o extrator (cabeçalho e linhas do CSV, versões com manifesto na landing, carga sem duplicar), o controle de execuções (formato do evento, falha ao registrar não derruba a ingestão), as metric views (template sem catálogo fixo, um comando por arquivo, toda dimensão e medida documentada, conferência usando medidas que existem, ordem da aplicação: replace, owner do grupo, certificação, conferência), a identidade de prd (`run_as` do SP só em prd, nenhum id no repositório, nenhuma permissão por pessoa, GRANT só para grupo) e o Genie (só metric views como fonte, benchmark com pelo menos 10 perguntas e sem data relativa, troca de catálogo para prd, Ask Genie do painel vinculado e trocado para o agente de prd). São 99 testes; o placar sai no resumo do CI. Nenhum teste fala com o Databricks ou com a ANS: o `WorkspaceClient` é substituído por dublês em `tests/conftest.py`. Rodar local: `pip install -r requirements-dev.txt` e `python -m pytest`.
+**Testes unitários (pytest, no CI):** `tests/` cobre o extrator (cabeçalho e linhas do CSV, versões com manifesto na landing, carga sem duplicar), o controle de execuções (formato do evento, falha ao registrar não derruba a ingestão), as metric views (template sem catálogo fixo, um comando por arquivo, toda dimensão e medida documentada, conferência usando medidas que existem, ordem da aplicação: replace, owner do grupo, certificação, conferência), a identidade de prd (`run_as` do SP só em prd, nenhum id no repositório, nenhuma permissão por pessoa, GRANT só para grupo), a governança (tags e níveis completos, ordem no CD, dicionário atualizado, tipo de PR) e o Genie (só metric views como fonte, benchmark com pelo menos 10 perguntas e sem data relativa, troca de catálogo para prd, Ask Genie do painel vinculado e trocado para o agente de prd). São 133 testes; o placar sai no resumo do CI. Nenhum teste fala com o Databricks ou com a ANS: o `WorkspaceClient` é substituído por dublês em `tests/conftest.py`. Rodar local: `pip install -r requirements-dev.txt` e `python -m pytest`.
 
 ![Resumo do CI: pytest com 99 testes ok, validação do bundle em dev e prd](docs/img/ci_pytest.png)
 
@@ -174,6 +174,8 @@ Os ativos de prd estão publicados no **Descobrir** do Databricks, no domínio *
 - **Domínio só com prd:** dev e o schema de controle `stage` ficam fora, para que quem chega pelo Descobrir encontre só a fonte oficial.
 - **Certificação:** as metric views (reaplicada pelo CD a cada aplicação, porque o `CREATE OR REPLACE` remove o selo) e os fatos e dimensões que as alimentam. Dimensões transitórias e o fato legado ficam sem selo e levam a tag `transitorio = sim`.
 - **Dono da regra:** as metric views pertencem ao grupo `grp_lakehouse_engenharia`, com CODEOWNERS nas pastas de consumo, gold e dashboard e os contatos do domínio. Toda mudança de indicador passa pelo owner.
+- **Responsabilidade por indicador:** cada medida e dimensão leva tags controladas de `data_owner`, `data_steward`, `sla` e `status`, e as medidas também `nivel_indicador`. A fonte é `governanca/tags.yml`: o CD aplica só a diferença e falha se o catálogo não ficar igual ao Git.
+- **Dicionário de indicadores:** [gerado](docs/dicionario_indicadores.md) das metric views e das tags, e publicado em `consumo_carteira.glossario_indicadores`.
 
 ![Domínio Saúde suplementar no Descobrir, com painel, metric views e tabelas certificadas](docs/img/dominio_descobrir.png)
 
@@ -213,9 +215,11 @@ Um target `hml` está declarado no bundle e não é implantado. No Free, ele dup
 5. Squash merge.
 6. CD implanta em prd. O pipeline de prd é disparado e a verificação roda com `saude_prd`.
 
+**Três tipos de PR**, identificados no CI pelos arquivos alterados: **engenharia** (pipeline e plataforma), **indicador** (medida ou dimensão, com as tags dela) e **governança** (só owner, steward, SLA, status ou nível). O CD aplica só a parte que mudou, e o CI recusa engenharia misturada com as outras. Passo a passo em [docs/processo_indicadores_governanca.md](docs/processo_indicadores_governanca.md).
+
 **Workflows:**
-- `ci.yml`: em todo PR, roda o pytest (sem secrets, placar no resumo do run), compila o Python, confere que o application id do SP está configurado e valida o bundle em dev e prd.
-- `cd.yml`: em push na `main` que altere `databricks.yml`, `resources/**`, `src/**` ou `consumo/**`, valida e implanta em prd, com concorrência serializada. Quando `consumo/` muda (ou no disparo manual), um segundo job reaplica as metric views em `saude_prd`, passa o owner para o grupo, recertifica e confere com a silver: divergência falha o CD.
+- `ci.yml`: em todo PR, identifica o tipo, roda o pytest (sem secrets, placar no resumo do run), compila o Python, confere que o application id do SP está configurado e valida o bundle em dev e prd.
+- `cd.yml`: em push na `main` que altere `databricks.yml`, `resources/**`, `src/**`, `consumo/**` ou `governanca/**`, aplica em prd só o que mudou, com concorrência serializada. Bundle alterado: valida e implanta. Metric view alterada: reaplica em `saude_prd`, passa o owner para o grupo, recertifica, confere com a silver (divergência falha o CD) e reaplica as tags. Só governança: aplica as tags e o glossário, sem recriar view. O disparo manual faz tudo.
 - `ingestao-ans.yml`: agendada nos dias 3 a 12. Ambiente e UFs vêm de variáveis do repositório, e só a `main` grava em prd.
 
 ![Execuções de CI e CD no GitHub Actions](docs/img/ci_cd.png)
@@ -360,13 +364,14 @@ Erro no benchmark vira ajuste de instrução ou exemplo, nunca mudança na metri
 consumo/             metric views (templates) e o script que as aplica; em prd, pelo CD
 custo/               views de custo da plataforma (aplicadas fora do bundle)
 docs/                governança, custo, dicionário da ANS, diagramas e prints (img/)
+governanca/          tags de responsabilidade, glossário de indicadores e tipo de PR
 extracao/            extrator da ANS e controle de execuções
 infra/               bootstrap do Unity Catalog e grupos e permissões
 resources/           pipeline e dashboards (bundle)
 src/pipeline/        bronze · silver · gold · controle · qualidade
 src/dashboards/      dashboards AI/BI: carteira e custo (.lvdash.json)
 src/*.geniespace.json  Genie da carteira: instruções, exemplos e benchmark (gerado da UI de dev)
-tests/               pytest do extrator, do controle, das metric views, da identidade de prd e do Genie (CI)
+tests/               pytest do extrator, do controle, das metric views, da governança, da identidade de prd e do Genie (CI)
 databricks.yml       bundle, variáveis e targets dev, hml, prd
 pytest.ini · requirements-dev.txt   configuração e dependências dos testes
 verificacao_competencias.sql   investigação manual de reconciliação e chave
@@ -412,7 +417,7 @@ Medidos em prd em dezembro de 2026, competência 202610.
 | Carga do histórico completo em prd | 45 a 48 min |
 | Reconciliação em prd (15/12/2026) | 66 competências e 961.886.788 linhas na silver, iguais do manifesto aos fatos da gold. Chave de 12 colunas sem repetição |
 | Primeira atualização com `run_as` do SP em prd (17/12/2026) | 1min56s, sem erro: materialized views recalculadas uma vez, bronze sem releitura (em dev, 158.204.536 linhas reescritas na silver em 57 s) |
-| Testes no CI | 99 (pytest), sem acesso ao Databricks nem à ANS |
+| Testes no CI | 133 (pytest), sem acesso ao Databricks nem à ANS |
 | Benchmark do Genie | 12/12 só com as metric views, sem instruções; 12/12 com instruções e critério mais rígido, em dev e em prd |
 | Verificações de chave e reconciliação | cerca de 6 min quando chega competência nova (recálculo completo, as duas em paralelo). `NO_OP` sem dado novo |
 
@@ -461,7 +466,7 @@ Este é o segundo projeto com os mesmos dados. O primeiro, [datalake-dashboard-a
 | Regra dos indicadores | No código de cada gráfico | Metric view única, com dono e revisão obrigatória |
 | Governança | Histórico de cargas simulado | Página de governança com execuções reais da ingestão, arquivos carregados, reconciliação e expectations do event log |
 | Conferência | Manual, quando lembrada | Chave e reconciliação dentro do pipeline: número que não bate falha a atualização |
-| Testes | Nenhum | 99 testes no CI a cada PR |
+| Testes | Nenhum | 133 testes no CI a cada PR |
 | Perguntas em linguagem natural | Nenhuma | Genie sobre a camada certificada: 12/12 no benchmark sem nenhuma instrução |
 | Identidade e acesso | Usuário pessoal em tudo | Pipeline de prd como *service principal* sem segredo, metric views de um grupo e acesso sempre por grupo |
 

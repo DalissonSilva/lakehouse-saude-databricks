@@ -14,6 +14,21 @@ permissions:
   contents: read
 
 jobs:
+  tipo_de_pr:
+    # Engenharia, indicador ou governança, pelos arquivos. Recusa engenharia misturada.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2        # o checkout é o merge do PR; o primeiro pai é a main
+
+      - name: Tipo do PR
+        run: |
+          set -o pipefail
+          git -c core.quotepath=off diff --name-only HEAD^1 HEAD \
+            | python3 governanca/classificar_pr.py | tee -a "$GITHUB_STEP_SUMMARY"
+
   testes:
     # Sem environment e sem secrets: os testes não falam com o Databricks nem com a ANS
     # (dublês em tests/conftest.py). Roda em paralelo com a validação do bundle.
@@ -62,7 +77,7 @@ jobs:
           python-version: "3.12"
 
       - name: Python compila
-        run: python -m py_compile extracao/*.py consumo/*.py src/pipeline/bronze/*.py src/pipeline/controle/*.py
+        run: python -m py_compile extracao/*.py consumo/*.py governanca/*.py src/pipeline/bronze/*.py src/pipeline/controle/*.py
 
       - uses: databricks/setup-cli@v1.31.0   # mesma versão da CLI local (ver README, Como rodar)
 
