@@ -22,7 +22,10 @@ O CI recusa a mistura.
 | Nome, regra, fórmula, sinônimos, formato | `consumo/metric_views/*.sql` | metric view, painel, Genie |
 | Owner, steward, SLA, status, nível | `governanca/tags.yml` | tags no Unity Catalog |
 | Indicador calculado na consulta do painel | `governanca/indicadores_painel.yml` | só glossário e dicionário |
-| Dicionário e glossário | gerados pelas três acima | [dicionario_indicadores.md](dicionario_indicadores.md) e `consumo_carteira.glossario_indicadores` |
+| Dicionário e glossário | gerados pelas três acima | [dicionario_indicadores.md](dicionario_indicadores.md) e `consumo_carteira.glossario_indicadores`. A página 6 do painel mostra só as medidas |
+
+**Recriar a metric view apaga todas as tags dela** (visto em `saude_dev` em 26/12/2026: 0 comandos pendentes
+antes, 36 depois). Por isso as tags são sempre reaplicadas em seguida, no CD e em dev.
 
 **O que está na main é o que vale.** Tag de responsabilidade marcada pela tela é sobrescrita ou removida
 na próxima execução. `dominio`, `camada`, `sensibilidade` e o selo não são tocados por este processo.
@@ -81,6 +84,8 @@ Para abrir o PR com o modelo certo, acrescentar `&template=indicador.md`, `&temp
 ## Se algo falhar no CD
 
 - **Falhou na conferência com a silver:** as tags são reaplicadas mesmo assim, para a view não ficar sem dono.
+- **Sem permissão na conferência em dev:** o `grp_lakehouse_engenharia` precisa de `USE CATALOG`, `USE SCHEMA`
+  e `SELECT` em `saude_dev`, como já tem em prd (`infra/grupos_e_permissoes.sql`).
 - **Catálogo diferente do Git depois de aplicar:** o job falha e lista os comandos que faltaram.
 - **Vários merges seguidos:** o GitHub mantém um run em espera e cancela os intermediários. Rodar o `cd`
   manualmente (`workflow_dispatch`) reaplica tudo.

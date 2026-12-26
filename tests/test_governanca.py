@@ -187,6 +187,20 @@ def test_indicador_do_painel_existe_na_consulta_e_na_tela():
         assert (i["dataset"], i["nome"]) in na_tela, f"{i['nome']} não aparece em nenhum visual"
 
 
+def test_pagina_do_glossario_mostra_so_as_medidas_com_nivel_e_owner():
+    painel = json.loads((padrao.RAIZ / "src/dashboards/carteira_beneficiarios.lvdash.json").read_text(encoding="utf-8"))
+    pagina = next(p for p in painel["pages"] if p["name"] == "glossario")
+    sql = next("".join(d["queryLines"]) for d in painel["datasets"] if d["name"] == "ds_glossario_indicadores")
+    assert f"FROM {glossario.VIEW}\n" in sql and f"WHERE tipo = '{glossario.MEDIDA}'\n" in sql
+    colunas = re.search(r"SELECT (.*)\n", sql)[1].split(", ")
+    assert set(colunas) <= set(glossario.COLUNAS)
+    na_tela = {f["name"] for l in pagina["layout"] for q in l["widget"].get("queries", []) for f in q["query"]["fields"]}
+    assert na_tela == set(colunas) - {"ordem"}
+    linhas = [l for l in glossario.carregar() if l["tipo"] == glossario.MEDIDA]
+    assert {l["nome"] for l in linhas} == set(TAGS["nivel_indicador"])
+    assert all(l["nivel_indicador"] and l["data_owner"] for l in linhas)
+
+
 # ------------------------------------------------------------------ esteira
 
 @pytest.mark.parametrize("arquivos,tipo", [

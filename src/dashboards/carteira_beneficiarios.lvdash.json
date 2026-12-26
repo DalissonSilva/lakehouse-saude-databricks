@@ -1284,6 +1284,19 @@
         "ORDER BY execucao DESC, tabela, regra"
       ],
       "schema": "consumo_carteira"
+    },
+    {
+      "catalog": "saude_dev",
+      "displayName": "Glossário: indicadores",
+      "name": "ds_glossario_indicadores",
+      "queryLines": [
+        "-- Só as medidas das metric views. A view é publicada pelo CD (governanca/glossario.py).\n",
+        "SELECT ordem, rotulo, nivel_indicador, data_owner, definicao\n",
+        "FROM glossario_indicadores\n",
+        "WHERE tipo = 'Indicador'\n",
+        "ORDER BY ordem\n"
+      ],
+      "schema": "consumo_carteira"
     }
   ],
   "pages": [
@@ -3585,6 +3598,98 @@
       ],
       "layoutVersion": "GRID_V1",
       "name": "governanca",
+      "pageType": "PAGE_TYPE_CANVAS"
+    },
+    {
+      "displayName": "6. Glossário de indicadores",
+      "layout": [
+        {
+          "position": {
+            "height": 2,
+            "width": 12,
+            "x": 0,
+            "y": 0
+          },
+          "widget": {
+            "multilineTextboxSpec": {
+              "lines": [
+                "## Glossário de indicadores\n",
+                "\n",
+                "Os indicadores oficiais da carteira: o que cada um significa, o nível de decisão que atende e a gerência que responde pela regra. Os filtros do painel não se aplicam aqui."
+              ]
+            },
+            "name": "t_glossario"
+          }
+        },
+        {
+          "position": {
+            "height": 5,
+            "width": 12,
+            "x": 0,
+            "y": 2
+          },
+          "widget": {
+            "name": "tb_glossario",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_glossario_indicadores",
+                  "disaggregated": true,
+                  "fields": [
+                    {
+                      "expression": "`rotulo`",
+                      "name": "rotulo"
+                    },
+                    {
+                      "expression": "`nivel_indicador`",
+                      "name": "nivel_indicador"
+                    },
+                    {
+                      "expression": "`data_owner`",
+                      "name": "data_owner"
+                    },
+                    {
+                      "expression": "`definicao`",
+                      "name": "definicao"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "encodings": {
+                "columns": [
+                  {
+                    "displayName": "Indicador",
+                    "fieldName": "rotulo"
+                  },
+                  {
+                    "displayName": "Nível",
+                    "fieldName": "nivel_indicador"
+                  },
+                  {
+                    "displayName": "Data owner",
+                    "fieldName": "data_owner"
+                  },
+                  {
+                    "displayName": "Definição",
+                    "fieldName": "definicao"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Indicadores da carteira"
+              },
+              "version": 2,
+              "widgetType": "table"
+            }
+          }
+        }
+      ],
+      "layoutVersion": "GRID_V1",
+      "name": "glossario",
       "pageType": "PAGE_TYPE_CANVAS"
     },
     {

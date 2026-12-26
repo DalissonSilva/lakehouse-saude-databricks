@@ -8,9 +8,9 @@
 | **Stack** | Databricks (Unity Catalog, Spark Declarative Pipelines, Auto Loader, metric views, AI/BI, Genie, Asset Bundles) · Python · SQL · GitHub Actions |
 | **Volume** | 66 competências e 961,9 milhões de linhas na silver, reconciliadas da extração até a gold |
 | **Qualidade** | chave natural de 12 colunas e reconciliação entre camadas dentro do pipeline: número que não bate falha a atualização |
-| **Entrega** | PR → CI (133 testes pytest, validação do bundle) → CD para prd, com dev e prd separados |
+| **Entrega** | PR → CI (134 testes pytest, validação do bundle) → CD para prd, com dev e prd separados |
 | **Governança** | produção rodando como *service principal*, acesso só por grupo, ativos certificados e linhagem no Unity Catalog |
-| **Consumo** | camada semântica única (metric views) servindo o dashboard de 5 páginas e o Genie em português |
+| **Consumo** | camada semântica única (metric views) servindo o dashboard de 6 páginas e o Genie em português |
 | **IA** | Genie só sobre as metric views certificadas: 12/12 no benchmark sem nenhuma instrução |
 | **Custo** | execução de rotina do pipeline de prd entre US$ 0,12 e 0,17, cerca de US$ 1,50 por mês em regime, medido em `system.billing` |
 
@@ -92,7 +92,7 @@ O dashboard responde a quatro perguntas sobre o mercado de planos de saúde:
 | Bronze | Pipeline (Auto Loader, append) | todas as versões de todos os arquivos, como vieram, com colunas de linhagem `dl_*` |
 | Silver | Pipeline (materialized view) | versão vigente por competência/UF, tipagem, limpeza, expectations, chave natural de 12 colunas |
 | Gold | Pipeline (materialized views) | dimensões, fato no grão da ANS e fatos agregados para consumo |
-| Consumo | Metric views + dashboard AI/BI | `mercado` e `perfil` definem medidas e dimensões uma vez só. O dashboard (4 páginas de negócio e 1 de governança) lê delas |
+| Consumo | Metric views + dashboard AI/BI | `mercado` e `perfil` definem medidas e dimensões uma vez só. O dashboard (4 páginas de negócio, 1 de governança e 1 de glossário) lê delas |
 
 ![Fluxo completo](docs/img/fluxo_completo.png)
 
@@ -158,7 +158,7 @@ A falha para o update e aparece no event log. Ela não desfaz as tabelas já atu
 
 **Metric views:** a aplicação termina com uma conferência das medidas contra a silver, que precisa retornar zero linhas. Qualquer linha falha a aplicação, inclusive no CD.
 
-**Testes unitários (pytest, no CI):** `tests/` cobre o extrator (cabeçalho e linhas do CSV, versões com manifesto na landing, carga sem duplicar), o controle de execuções (formato do evento, falha ao registrar não derruba a ingestão), as metric views (template sem catálogo fixo, um comando por arquivo, toda dimensão e medida documentada, conferência usando medidas que existem, ordem da aplicação: replace, owner do grupo, certificação, conferência), a identidade de prd (`run_as` do SP só em prd, nenhum id no repositório, nenhuma permissão por pessoa, GRANT só para grupo), a governança (tags e níveis completos, ordem no CD, dicionário atualizado, tipo de PR) e o Genie (só metric views como fonte, benchmark com pelo menos 10 perguntas e sem data relativa, troca de catálogo para prd, Ask Genie do painel vinculado e trocado para o agente de prd). São 133 testes; o placar sai no resumo do CI. Nenhum teste fala com o Databricks ou com a ANS: o `WorkspaceClient` é substituído por dublês em `tests/conftest.py`. Rodar local: `pip install -r requirements-dev.txt` e `python -m pytest`.
+**Testes unitários (pytest, no CI):** `tests/` cobre o extrator (cabeçalho e linhas do CSV, versões com manifesto na landing, carga sem duplicar), o controle de execuções (formato do evento, falha ao registrar não derruba a ingestão), as metric views (template sem catálogo fixo, um comando por arquivo, toda dimensão e medida documentada, conferência usando medidas que existem, ordem da aplicação: replace, owner do grupo, certificação, conferência), a identidade de prd (`run_as` do SP só em prd, nenhum id no repositório, nenhuma permissão por pessoa, GRANT só para grupo), a governança (tags e níveis completos, ordem no CD, dicionário atualizado, tipo de PR) e o Genie (só metric views como fonte, benchmark com pelo menos 10 perguntas e sem data relativa, troca de catálogo para prd, Ask Genie do painel vinculado e trocado para o agente de prd). São 134 testes; o placar sai no resumo do CI. Nenhum teste fala com o Databricks ou com a ANS: o `WorkspaceClient` é substituído por dublês em `tests/conftest.py`. Rodar local: `pip install -r requirements-dev.txt` e `python -m pytest`.
 
 ![Resumo do CI: pytest com 99 testes ok, validação do bundle em dev e prd](docs/img/ci_pytest.png)
 
@@ -289,7 +289,7 @@ GROUP BY ALL
 ORDER BY ALL;
 ```
 
-**Dashboard AI/BI** "Carteira de beneficiários (ANS)" (`src/dashboards/`), versionado no bundle e publicado em prd pelo CD. Tem 4 páginas de negócio (Visão geral, Mercado e operadoras, Concentração e Perfil) e uma de Governança, descrita em Governança e catálogo. Os filtros globais são competência, cobertura, região e UF, implementados como parâmetros para que participação e concentração sejam recalculadas no recorte.
+**Dashboard AI/BI** "Carteira de beneficiários (ANS)" (`src/dashboards/`), versionado no bundle e publicado em prd pelo CD. Tem 4 páginas de negócio (Visão geral, Mercado e operadoras, Concentração e Perfil) uma de Governança, descrita em Governança e catálogo, e um Glossário com os 5 indicadores das metric views (definição, nível e data owner), lido de `consumo_carteira.glossario_indicadores`. Os filtros globais são competência, cobertura, região e UF, implementados como parâmetros para que participação e concentração sejam recalculadas no recorte.
 
 Os datasets não têm catálogo no nome. `dataset_catalog: ${var.catalogo}` faz o mesmo arquivo ler dev ou prd. O layout é editado no UI, na cópia de dev, e trazido para o repositório com `bundle generate dashboard --resource`.
 
@@ -417,7 +417,7 @@ Medidos em prd em dezembro de 2026, competência 202610.
 | Carga do histórico completo em prd | 45 a 48 min |
 | Reconciliação em prd (15/12/2026) | 66 competências e 961.886.788 linhas na silver, iguais do manifesto aos fatos da gold. Chave de 12 colunas sem repetição |
 | Primeira atualização com `run_as` do SP em prd (17/12/2026) | 1min56s, sem erro: materialized views recalculadas uma vez, bronze sem releitura (em dev, 158.204.536 linhas reescritas na silver em 57 s) |
-| Testes no CI | 133 (pytest), sem acesso ao Databricks nem à ANS |
+| Testes no CI | 134 (pytest), sem acesso ao Databricks nem à ANS |
 | Benchmark do Genie | 12/12 só com as metric views, sem instruções; 12/12 com instruções e critério mais rígido, em dev e em prd |
 | Verificações de chave e reconciliação | cerca de 6 min quando chega competência nova (recálculo completo, as duas em paralelo). `NO_OP` sem dado novo |
 
@@ -466,7 +466,7 @@ Este é o segundo projeto com os mesmos dados. O primeiro, [datalake-dashboard-a
 | Regra dos indicadores | No código de cada gráfico | Metric view única, com dono e revisão obrigatória |
 | Governança | Histórico de cargas simulado | Página de governança com execuções reais da ingestão, arquivos carregados, reconciliação e expectations do event log |
 | Conferência | Manual, quando lembrada | Chave e reconciliação dentro do pipeline: número que não bate falha a atualização |
-| Testes | Nenhum | 133 testes no CI a cada PR |
+| Testes | Nenhum | 134 testes no CI a cada PR |
 | Perguntas em linguagem natural | Nenhuma | Genie sobre a camada certificada: 12/12 no benchmark sem nenhuma instrução |
 | Identidade e acesso | Usuário pessoal em tudo | Pipeline de prd como *service principal* sem segredo, metric views de um grupo e acesso sempre por grupo |
 
