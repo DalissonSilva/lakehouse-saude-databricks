@@ -567,7 +567,7 @@
           "5. Participação, percentuais e HHI são calculados sobre o recorte da pergunta, nunca somados entre recortes. HHI = soma dos quadrados das participações em % por operadora (0 a 10.000), sem a UF XX.\r\n",
           "6. UF 'XX' = não identificada pela ANS. Fica nos totais do Brasil, mas sai de rankings e comparações entre UFs.\r\n",
           "7. Operadora é por registro na ANS: agrupe por cd_operadora e operadora. Empresas do mesmo grupo econômico aparecem separadas; diga isso quando a pergunta falar em grupo.\r\n",
-          "8. Aderidos, cancelados e saldo de movimentação têm definição ainda a confirmar no dicionário da ANS: quando usar, avise que é indicador de fluxo preliminar.\r\n",
+          "8. Aderidos, cancelados e saldo de movimentação seguem o que a ANS publica, sem detalhe do que conta como adesão ou cancelamento: quando usar, avise que é indicador de fluxo preliminar.\r\n",
           "9. A metric view perfil não tem operadora. Perfil (faixa etária, sexo, segmentação, vínculo) por operadora não está disponível. Responda só que não está disponível e por quê. Não mostre o perfil do Brasil, da UF ou de outro recorte no lugar, nem como \"referência\" ou \"aproximação\". No máximo, ofereça em uma frase consultar o perfil do mercado, sem executar a consulta.\r\n",
           "10. Faixa etária: ordene por faixa_ordem, nunca em ordem alfabética.\r\n",
           "\r\n",
