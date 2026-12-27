@@ -5,22 +5,23 @@
 | | |
 |---|---|
 | **O que é** | Lakehouse de ponta a ponta com os dados abertos de beneficiários de planos de saúde da ANS: todas as operadoras, 27 UFs + XX, mensal desde 05/2021 |
+| **Ponto de partida** | o indicador, não a tabela: pergunta, regra e dono definidos antes de buscar dado novo, e validação da regra antes de virar oficial |
 | **Stack** | Databricks (Unity Catalog, Spark Declarative Pipelines, Auto Loader, metric views, AI/BI, Genie, Asset Bundles) · Python · SQL · GitHub Actions |
 | **Volume** | 66 competências e 961,9 milhões de linhas na silver, reconciliadas da extração até a gold |
 | **Qualidade** | chave natural de 12 colunas e reconciliação entre camadas dentro do pipeline: número que não bate falha a atualização |
 | **Entrega** | PR → CI (134 testes pytest, validação do bundle) → CD para prd, com dev e prd separados |
-| **Governança** | produção rodando como *service principal*, acesso só por grupo, ativos certificados e linhagem no Unity Catalog |
+| **Governança** | produção rodando como *service principal*, acesso só por grupo, ativos certificados, linhagem no Unity Catalog e indicadores com owner, steward, SLA, status e nível versionados no Git |
 | **Consumo** | camada semântica única (metric views) servindo o dashboard de 6 páginas e o Genie em português |
 | **IA** | Genie só sobre as metric views certificadas: 12/12 no benchmark sem nenhuma instrução |
 | **Custo** | execução de rotina do pipeline de prd entre US$ 0,12 e 0,17, cerca de US$ 1,50 por mês em regime, medido em `system.billing` |
 
-**Onde olhar primeiro:** [Arquitetura](#arquitetura) · [Qualidade e reconciliação](#qualidade-e-reconciliação) · [IA sobre dados governados](#ia-sobre-dados-governados) · [Decisões de arquitetura](#decisões-de-arquitetura)
+**Onde olhar primeiro:** [Primeiro o indicador, depois o dado](#primeiro-o-indicador-depois-o-dado) · [Arquitetura](#arquitetura) · [Qualidade e reconciliação](#qualidade-e-reconciliação) · [IA sobre dados governados](#ia-sobre-dados-governados) · [Decisões de arquitetura](#decisões-de-arquitetura)
 
 ## Visão geral
 
 Lakehouse de ponta a ponta sobre o **consolidado de beneficiários da ANS**: todas as operadoras de planos de saúde do país, 27 UFs mais a UF não identificada (XX), mensal desde 05/2021. Foi construído no **Databricks Free Edition** com Unity Catalog, Spark Declarative Pipelines, metric views, dashboard AI/BI, Genie e Asset Bundles, e é entregue por **PR → CI → CD** no GitHub Actions.
 
-O objetivo é mostrar, num projeto público e reproduzível, as mesmas práticas de uma plataforma corporativa: landing imutável, camadas com responsabilidade clara, chave natural validada, reconciliação entre camadas, ambientes separados, deploy de produção só pelo CD, testes no CI, uma camada semântica única para o consumo, perguntas em linguagem natural sobre essa mesma camada e produção rodando como *service principal*, com acesso sempre por grupo.
+O objetivo é mostrar, num projeto público e reproduzível, as mesmas práticas de uma plataforma corporativa: indicador com regra e dono antes do dado, landing imutável, camadas com responsabilidade clara, chave natural validada, reconciliação entre camadas, ambientes separados, deploy de produção só pelo CD, testes no CI, uma camada semântica única para o consumo, perguntas em linguagem natural sobre essa mesma camada e produção rodando como *service principal*, com acesso sempre por grupo.
 
 O Free Edition impõe restrições: um workspace, um pipeline ativo, só serverless, sem console de conta e sem admin de metastore. Por isso, cada seção traz um bloco **No ambiente corporativo**, que diz o que foi feito aqui, por que foi feito assim e como ficaria numa plataforma de produção.
 
@@ -30,6 +31,7 @@ O Free Edition impõe restrições: um workspace, um pipeline ativo, só serverl
 
 - [O problema](#o-problema)
 - [Perguntas de negócio](#perguntas-de-negócio)
+- [Primeiro o indicador, depois o dado](#primeiro-o-indicador-depois-o-dado)
 - [Arquitetura](#arquitetura)
 - [Camadas e objetos](#camadas-e-objetos)
 - [Qualidade e reconciliação](#qualidade-e-reconciliação)
@@ -55,10 +57,10 @@ Nos dados da ANS isso aparece em erros concretos, que este projeto trata na pró
 - **Carteiras que não se somam:** o consolidado mistura planos médico-hospitalares e exclusivamente odontológicos. Somar os dois conta o mesmo beneficiário duas vezes e mistura mercados diferentes. A cobertura faz parte do grão dos fatos e é filtro obrigatório no consumo.
 - **Republicação da origem:** a ANS republica arquivos já publicados. Sem controle de versão, o mesmo mês muda de valor sem explicação. A landing guarda todas as versões e a silver usa a vigente.
 
-A resposta é **uma regra, um dono**: cada indicador é definido uma vez, numa metric view versionada no repositório, com nome, descrição e formato. Dashboard, Genie e SQL consomem a mesma definição. A regra tem dono, e o dono é um grupo, não uma pessoa: as metric views pertencem a `grp_lakehouse_engenharia` no Unity Catalog, só quem é do grupo pode alterá-las, e o `CODEOWNERS` exige aprovação em todo PR que toca consumo, gold ou painel. As áreas consomem, não redefinem.
+A resposta é **uma regra, um dono**: cada indicador é definido uma vez, numa metric view versionada no repositório, com nome, descrição e formato. Dashboard, Genie e SQL consomem a mesma definição. A regra tem dono em dois sentidos. O **data owner** é a gerência que responde pela definição, registrada como tag em cada medida. O **owner técnico** é um grupo, não uma pessoa: as metric views pertencem a `grp_lakehouse_engenharia` no Unity Catalog, só quem é do grupo pode alterá-las, e o `CODEOWNERS` exige aprovação em todo PR que toca consumo, gold ou painel. As áreas consomem, não redefinem.
 
 > **No ambiente corporativo**
-> - O dono da regra é o grupo da área de negócio (grupo do AD) no lugar do grupo da engenharia, e a aprovação do CODEOWNERS é obrigatória na branch protection.
+> - O owner técnico é o grupo da área de negócio (grupo do AD) no lugar do grupo da engenharia, e a aprovação do CODEOWNERS é obrigatória na branch protection.
 > - A mesma camada semântica alimenta os painéis de todas as áreas: divergência de número vira PR na regra, não planilha paralela.
 
 ## Perguntas de negócio
@@ -82,10 +84,50 @@ O dashboard responde a quatro perguntas sobre o mercado de planos de saúde:
 
 ![Página Perfil](docs/img/dashboard_perfil.png)
 
+## Primeiro o indicador, depois o dado
+
+A construção não começa na extração. Começa em saber qual pergunta será respondida, com que regra e quem responde por ela. Sem isso, o pipeline entrega uma tabela correta que cada área interpreta de um jeito, e o problema dos três números para a mesma pergunta continua.
+
+![Processo do indicador em seis etapas: pergunta, regra e dono antes do dado; depois dado, metric view com tags, validação e publicação](docs/img/processo_indicador.png)
+
+| Etapa | O que precisa sair dela | Onde fica registrado |
+|---|---|---|
+| 1. Pergunta | a decisão que o indicador apoia, e a certeza de que ele ainda não existe | modelo de PR de indicador, depois de consultar o [dicionário](docs/dicionario_indicadores.md) |
+| 2. Regra | nome, definição em português, o que fica fora, o que não se soma | comentário da medida em `consumo/metric_views/` |
+| 3. Dono | data owner, data steward, SLA e nível (estratégico, tático ou operacional) | `governanca/tags.yml` |
+| 4. Dado | a fonte que a regra pede, tratada da landing à gold, no grão que o indicador precisa | `extracao/` e `src/pipeline/`, em PR de engenharia próprio |
+| 5. Metric view | a regra escrita como medida, sobre a gold | `consumo/metric_views/`, no mesmo PR das tags |
+| 6. Validação | número conferido pelo steward e regra aceita pelo owner | `status` passa de `em_validacao` a `oficial`, e o CD publica |
+
+Se a validação não fecha, a volta é para a regra ou para o dado, nunca um ajuste na conta para o número bater.
+
+**Das perguntas aos indicadores deste projeto:**
+
+| Pergunta | Medidas das metric views | Calculados no painel, sobre elas |
+|---|---|---|
+| Tamanho e tendência | beneficiários ativos | variação mensal e em 12 meses |
+| Mercado | aderidos, cancelados, saldo, operadoras com beneficiário | participação de mercado |
+| Concentração | beneficiários ativos | HHI e fatia das 10 maiores |
+| Perfil | beneficiários ativos | 60 anos ou mais, sexo feminino e distribuição da carteira |
+
+![Página Glossário de indicadores em prd: as 5 medidas com nível, data owner e definição](docs/img/dashboard_glossario.png)
+
+As 5 medidas levam as tags de responsabilidade no Unity Catalog e aparecem no glossário do painel. Os 8 calculados no painel herdam o owner da metric view de origem e estão no dicionário como "Em validação".
+
+**O que é real e o que é demonstração:** os dados são públicos e não há uma área de negócio por trás. A Gerência de Mercado e o steward são papéis de exemplo, e a validação feita foi técnica: medidas conferidas com a silver, com zero divergências. O processo também foi formalizado em dezembro de 2026, depois das primeiras cargas. A partir daí ele vale para todo indicador novo, e o CI recusa medida sem definição, dono ou nível.
+
+O passo a passo, os três tipos de PR e o que o CI recusa estão em [docs/processo_indicadores_governanca.md](docs/processo_indicadores_governanca.md).
+
+> **No ambiente corporativo**
+> - **O pedido vem da área:** um formulário curto com pergunta, regra e o que fica fora. A governança confere o glossário antes de a engenharia abrir a branch.
+> - **O aceite é do gerente da área:** a aprovação do PR pelo data owner fica registrada no Git, com CODEOWNERS obrigatório na branch protection.
+> - **A extração é priorizada pelo indicador:** numa origem com centenas de tabelas, como um ERP, entra primeiro o que um indicador aprovado precisa, e não o esquema inteiro.
+
 ## Arquitetura
 
 | Etapa | Onde roda | O que faz |
 |---|---|---|
+| Definição | PR de indicador (GitHub) | pergunta, regra e dono do indicador, antes de qualquer dado novo (ver [Primeiro o indicador, depois o dado](#primeiro-o-indicador-depois-o-dado)) |
 | Ingestão | GitHub Actions (`ingestao-ans.yml`) | baixa os ZIPs da ANS por competência e UF e grava na landing com manifesto (data de modificação e tamanho na origem) |
 | Landing | Volume `landing.ans` | arquivos imutáveis em `competencia=AAAAMM/uf=XX/versao=N/`. Republicação da ANS vira nova versão, nunca sobrescreve |
 | Controle | Volume `landing.controle` + pipeline | cada execução da ingestão grava um evento. O pipeline consolida em `stage.execucoes` |
@@ -118,6 +160,7 @@ Um catálogo por ambiente (`saude_dev`, `saude_prd`), criado pelo `infra/bootstr
 | `gold_carteira` | `f_perfil_uf` | competência × UF × sexo × faixa etária × contratação × segmentação × vínculo × cobertura |
 | `gold_carteira` | `f_carteira_operadora_uf` | competência × operadora × UF |
 | `consumo_carteira` | metric views `mercado` e `perfil` | camada semântica sobre os fatos agregados |
+| `consumo_carteira` | view `glossario_indicadores` | indicador ou dimensão, com definição e responsabilidade |
 | `stage` | `execucoes_eventos`, `execucoes`, `icb_manifestos`, event log do pipeline | operação |
 | `stage` | `qualidade_chave_icb`, `qualidade_reconciliacao_icb` | competência (verificações de qualidade) |
 
@@ -160,7 +203,7 @@ A falha para o update e aparece no event log. Ela não desfaz as tabelas já atu
 
 **Testes unitários (pytest, no CI):** `tests/` cobre o extrator (cabeçalho e linhas do CSV, versões com manifesto na landing, carga sem duplicar), o controle de execuções (formato do evento, falha ao registrar não derruba a ingestão), as metric views (template sem catálogo fixo, um comando por arquivo, toda dimensão e medida documentada, conferência usando medidas que existem, ordem da aplicação: replace, owner do grupo, certificação, conferência), a identidade de prd (`run_as` do SP só em prd, nenhum id no repositório, nenhuma permissão por pessoa, GRANT só para grupo), a governança (tags e níveis completos, ordem no CD, dicionário atualizado, tipo de PR) e o Genie (só metric views como fonte, benchmark com pelo menos 10 perguntas e sem data relativa, troca de catálogo para prd, Ask Genie do painel vinculado e trocado para o agente de prd). São 134 testes; o placar sai no resumo do CI. Nenhum teste fala com o Databricks ou com a ANS: o `WorkspaceClient` é substituído por dublês em `tests/conftest.py`. Rodar local: `pip install -r requirements-dev.txt` e `python -m pytest`.
 
-![Resumo do CI: pytest com 99 testes ok, validação do bundle em dev e prd](docs/img/ci_pytest.png)
+![Resumo do CI: tipo do PR identificado e pytest com 134 testes ok, com os jobs tipo_de_pr, testes e validar verdes](docs/img/ci_pytest.png)
 
 > **No ambiente corporativo**
 > - **Alerta de qualidade:** a falha de reconciliação ou de chave já interrompe o update. O aviso viria das notificações do próprio pipeline (`notifications` com `on-update-failure` e `on-flow-failure` no bundle), por e-mail para a lista do time, nunca para uma pessoa. Com o pipeline disparado por um job, as notificações do job também chegam a destinos de webhook (Teams/Slack). Detalhe importante: com `FAIL`, a linha divergente **não chega** a ser gravada em `stage.qualidade_reconciliacao_icb`. Um SQL Alert sobre essa tabela nunca dispararia. O alerta por consulta lê o event log (`failed_records` das expectations), e a tabela serve para a página de governança.
@@ -176,6 +219,8 @@ Os ativos de prd estão publicados no **Descobrir** do Databricks, no domínio *
 - **Dono da regra:** as metric views pertencem ao grupo `grp_lakehouse_engenharia`, com CODEOWNERS nas pastas de consumo, gold e dashboard e os contatos do domínio. Toda mudança de indicador passa pelo owner.
 - **Responsabilidade por indicador:** cada medida e dimensão leva tags controladas de `data_owner`, `data_steward`, `sla` e `status`, e as medidas também `nivel_indicador`. A fonte é `governanca/tags.yml`: o CD aplica só a diferença e falha se o catálogo não ficar igual ao Git.
 - **Dicionário de indicadores:** [gerado](docs/dicionario_indicadores.md) das metric views e das tags, e publicado em `consumo_carteira.glossario_indicadores`.
+
+![Resumo do CD do PR de governança: 36 comandos de tags aplicados, 36 objetos conferidos em saude_prd e glossário publicado com 30 linhas](docs/img/cd_tags.png)
 
 ![Domínio Saúde suplementar no Descobrir, com painel, metric views e tabelas certificadas](docs/img/dominio_descobrir.png)
 
@@ -218,11 +263,11 @@ Um target `hml` está declarado no bundle e não é implantado. No Free, ele dup
 **Três tipos de PR**, identificados no CI pelos arquivos alterados: **engenharia** (pipeline e plataforma), **indicador** (medida ou dimensão, com as tags dela) e **governança** (só owner, steward, SLA, status ou nível). O CD aplica só a parte que mudou, e o CI recusa engenharia misturada com as outras. Passo a passo em [docs/processo_indicadores_governanca.md](docs/processo_indicadores_governanca.md).
 
 **Workflows:**
-- `ci.yml`: em todo PR, identifica o tipo, roda o pytest (sem secrets, placar no resumo do run), compila o Python, confere que o application id do SP está configurado e valida o bundle em dev e prd.
-- `cd.yml`: em push na `main` que altere `databricks.yml`, `resources/**`, `src/**`, `consumo/**` ou `governanca/**`, aplica em prd só o que mudou, com concorrência serializada. Bundle alterado: valida e implanta. Metric view alterada: reaplica em `saude_prd`, passa o owner para o grupo, recertifica, confere com a silver (divergência falha o CD) e reaplica as tags. Só governança: aplica as tags e o glossário, sem recriar view. O disparo manual faz tudo.
+- `ci.yml`: em todo PR, três jobs em paralelo. `tipo_de_pr` identifica o tipo e recusa mistura; `testes` roda o pytest (sem secrets, placar no resumo do run); `validar` compila o Python, confere que o application id do SP está configurado e valida o bundle em dev e prd.
+- `cd.yml`: em push na `main` que altere `databricks.yml`, `resources/**`, `src/**`, `consumo/**` ou `governanca/**`, aplica em prd só o que mudou, com concorrência serializada. O job `mudancas` compara o merge com o commit anterior e decide o resto. Bundle alterado: `implantar` valida e implanta. Metric view alterada: `consumo` reaplica em `saude_prd`, passa o owner para o grupo, recertifica, confere com a silver (divergência falha o CD) e reaplica as tags. Só governança: aplica as tags e o glossário, sem recriar view. O disparo manual faz tudo.
 - `ingestao-ans.yml`: agendada nos dias 3 a 12. Ambiente e UFs vêm de variáveis do repositório, e só a `main` grava em prd.
 
-![Execuções de CI e CD no GitHub Actions](docs/img/ci_cd.png)
+![CI com os jobs tipo_de_pr, testes e validar; CD com mudancas, implantar e consumo; e o que o CD executa em cada tipo de PR](docs/img/ci_cd.png)
 
 ![Resumo do CD: metric views aplicadas, owner grp_lakehouse_engenharia, certificadas e 0 divergências com a silver](docs/img/cd_metric_views.png)
 
@@ -273,7 +318,7 @@ Produção não depende de uma pessoa: o pipeline de prd roda como o *service pr
 | `mercado` | `f_mercado_operadora_uf` + `d_operadora` | competência, ano, UF, região, operadora, modalidade, contratação, grupo de contratação, cobertura | ativos, aderidos, cancelados, saldo, operadoras com beneficiário |
 | `perfil` | `f_perfil_uf` | competência, ano, UF, região, sexo, faixa etária (com ordem numérica e indicador 60+), contratação, grupo de contratação, segmentação, vínculo, cobertura | ativos, aderidos, cancelados, saldo |
 
-![Metric view mercado no Catalog Explorer: medidas com nome de exibição e comentário, certificada, owner grp_lakehouse_engenharia](docs/img/metric_view_mercado.png)
+![Metric view mercado no Catalog Explorer: medidas com nome de exibição e comentário e tags de responsabilidade, certificada, owner grp_lakehouse_engenharia](docs/img/metric_view_mercado.png)
 
 Regras de uso:
 - `beneficiarios_ativos` é **estoque**: soma entre UFs e operadoras, nunca entre competências.
@@ -289,7 +334,7 @@ GROUP BY ALL
 ORDER BY ALL;
 ```
 
-**Dashboard AI/BI** "Carteira de beneficiários (ANS)" (`src/dashboards/`), versionado no bundle e publicado em prd pelo CD. Tem 4 páginas de negócio (Visão geral, Mercado e operadoras, Concentração e Perfil) uma de Governança, descrita em Governança e catálogo, e um Glossário com os 5 indicadores das metric views (definição, nível e data owner), lido de `consumo_carteira.glossario_indicadores`. Os filtros globais são competência, cobertura, região e UF, implementados como parâmetros para que participação e concentração sejam recalculadas no recorte.
+**Dashboard AI/BI** "Carteira de beneficiários (ANS)" (`src/dashboards/`), versionado no bundle e publicado em prd pelo CD. Tem 4 páginas de negócio (Visão geral, Mercado e operadoras, Concentração e Perfil), uma de Governança, descrita em Governança e catálogo, e um Glossário com os 5 indicadores das metric views (definição, nível e data owner), lido de `consumo_carteira.glossario_indicadores`. Os filtros globais são competência, cobertura, região e UF, implementados como parâmetros para que participação e concentração sejam recalculadas no recorte.
 
 Os datasets não têm catálogo no nome. `dataset_catalog: ${var.catalogo}` faz o mesmo arquivo ler dev ou prd. O layout é editado no UI, na cópia de dev, e trazido para o repositório com `bundle generate dashboard --resource`.
 
@@ -360,10 +405,10 @@ Erro no benchmark vira ajuste de instrução ou exemplo, nunca mudança na metri
 ## Estrutura do repositório
 
 ```
-.github/workflows/   ci.yml · cd.yml · ingestao-ans.yml
+.github/             workflows (ci, cd, ingestao-ans), CODEOWNERS e um modelo de PR por tipo
 consumo/             metric views (templates) e o script que as aplica; em prd, pelo CD
 custo/               views de custo da plataforma (aplicadas fora do bundle)
-docs/                governança, custo, dicionário da ANS, diagramas e prints (img/)
+docs/                processo e dicionário de indicadores, governança, custo, dicionário da ANS, diagramas e prints (img/)
 governanca/          tags de responsabilidade, glossário de indicadores e tipo de PR
 extracao/            extrator da ANS e controle de execuções
 infra/               bootstrap do Unity Catalog e grupos e permissões
@@ -381,6 +426,8 @@ verificacao_competencias.sql   investigação manual de reconciliação e chave
 
 | Decisão | Por quê | No ambiente corporativo |
 |---|---|---|
+| Indicador definido antes do dado | regra e dono primeiro: a fonte e o grão da gold saem da regra, e a discussão sobre o número acontece antes do código | igual, com o pedido e o aceite da área de negócio |
+| Tags de responsabilidade no Git, aplicadas pelo CD | recriar a metric view apaga as tags; com a fonte no repositório, o CD as devolve e a troca de owner fica no histórico | igual, com aprovação da governança por pasta |
 | Ingestão fora do Databricks (GitHub Actions) | separa extração de processamento. O Databricks só lê o que já está na landing | job do Databricks ou orquestrador corporativo, dentro da rede da empresa |
 | Landing imutável e versionada | republicação vira `versao=N+1`: auditoria completa e reprocessamento sem perda | mesma regra, sobre *external volume* no bucket da empresa |
 | Bronze em append, silver com versão vigente | a troca de versão acontece por regra, sem full refresh e sem apagar histórico | igual |
@@ -463,7 +510,7 @@ Este é o segundo projeto com os mesmos dados. O primeiro, [datalake-dashboard-a
 | Republicação da ANS | Não tratada: o mesmo mês mudava de valor | Versões na landing, versão vigente na silver |
 | Estoque | Somado entre meses em alguns totais | Semiaditivo, documentado na medida |
 | Médico e odonto | Somados | Cobertura no grão, nunca somada |
-| Regra dos indicadores | No código de cada gráfico | Metric view única, com dono e revisão obrigatória |
+| Regra dos indicadores | No código de cada gráfico | Metric view única, com owner, steward, SLA, status e nível no Git, dicionário gerado e revisão por PR |
 | Governança | Histórico de cargas simulado | Página de governança com execuções reais da ingestão, arquivos carregados, reconciliação e expectations do event log |
 | Conferência | Manual, quando lembrada | Chave e reconciliação dentro do pipeline: número que não bate falha a atualização |
 | Testes | Nenhum | 134 testes no CI a cada PR |
