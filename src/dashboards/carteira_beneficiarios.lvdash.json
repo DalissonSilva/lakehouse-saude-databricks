@@ -2162,7 +2162,7 @@
           "widget": {
             "multilineTextboxSpec": {
               "lines": [
-                "Odontológico, 202605: pico de aderidos e cancelados com saldo normal, provável migração de carteira entre registros. Aderidos e cancelados ainda a confirmar no dicionário da ANS."
+                "Odontológico, 202605: pico de aderidos e cancelados com saldo normal, provável migração de carteira entre registros. A ANS não detalha o que conta como adesão ou cancelamento."
               ]
             },
             "name": "t_mov"

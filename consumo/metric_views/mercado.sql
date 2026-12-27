@@ -90,7 +90,7 @@ measures:
   - name: beneficiarios_aderidos
     expr: SUM(qt_beneficiario_aderido)
     display_name: Beneficiários aderidos
-    comment: Entradas no mês (fluxo). Definição a confirmar no dicionário da ANS.
+    comment: Quantidade de beneficiários aderidos na competência, como a ANS publica (fluxo do mês). A ANS não detalha o que conta como adesão.
     synonyms: ['adesões', 'entradas', 'novos beneficiários']
     format:
       type: number
@@ -100,7 +100,7 @@ measures:
   - name: beneficiarios_cancelados
     expr: SUM(qt_beneficiario_cancelado)
     display_name: Beneficiários cancelados
-    comment: Saídas no mês (fluxo). Definição a confirmar no dicionário da ANS.
+    comment: Quantidade de beneficiários cancelados na competência, como a ANS publica (fluxo do mês). A ANS não detalha o que conta como cancelamento.
     synonyms: ['cancelamentos', 'saídas']
     format:
       type: number
